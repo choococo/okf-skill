@@ -22,7 +22,7 @@ Works out of the box with **Claude Code**, **Codex**, **Antigravity**, **WorkBud
 
 ## Quick Install
 
-### Option 1: `npx skills` (Recommended for GitHub)
+### Option 1: `npx skills` (Recommended)
 
 ```bash
 # Install all OKF skills globally

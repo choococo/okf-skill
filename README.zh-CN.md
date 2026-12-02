@@ -22,7 +22,7 @@
 
 ## 快速安装
 
-### 方式一：`npx skills`（推上 GitHub 后最推荐）
+### 方式一：`npx skills`（推荐）
 
 ```bash
 # 全局安装全部 OKF Skills
