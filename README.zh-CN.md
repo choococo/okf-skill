@@ -103,6 +103,13 @@ python3 -m unittest discover -s tests -v
 - **`okf-memory`** —— 面向多 Agent（WorkBuddy / Codex / Hermes-Agent / Octop 等）的 Memory & Context 优化中间件与 MCP Server
 - **`okf-dsh`** / **`okf-graph`** —— DSH 插件与 2D/3D 交互式图谱前端组件
 
+## 参考链接
+
+- [Open Knowledge Format (OKF) 官方规范](https://github.com/open-knowledge-format/open-knowledge-format) — Google Cloud 推出的供应商中立开放知识格式规范
+- [超越 RAG：谷歌 OKF 详解（DeepNoMind）](https://www.deepnomind.com/blog/%E8%B6%85%E8%B6%8A%20RAG%EF%BC%9A%E8%B0%B7%E6%AD%8C%20OKF%20%E8%AF%A6%E8%A7%A3) — 谷歌 OKF 确定性导航与传统 RAG 对比的深度技术解读
+- [PageIndex（VectifyAI）](https://github.com/VectifyAI/PageIndex) — 无向量、基于推理的层级树索引 RAG 框架（与 OKF 互补，擅长长篇静态专业文档精读）
+- [Agent Skills 开放标准（`agentskills.io`）](https://agentskills.io) — 跨平台 AI Agent Skill 规范
+
 ## 开源协议
 
 MIT

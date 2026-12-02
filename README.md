@@ -100,6 +100,13 @@ python3 -m unittest discover -s tests -v
 - **`okf-memory`** — Multi-agent Memory & Context middleware + MCP Server
 - **`okf-dsh`** / **`okf-graph`** — Platform plugins and 2D/3D interactive graph UI
 
+## References
+
+- [Open Knowledge Format (OKF) Specification](https://github.com/open-knowledge-format/open-knowledge-format) — Official vendor-neutral specification introduced by Google Cloud
+- [超越 RAG：谷歌 OKF 详解 (DeepNoMind)](https://www.deepnomind.com/blog/%E8%B6%85%E8%B6%8A%20RAG%EF%BC%9A%E8%B0%B7%E6%AD%8C%20OKF%20%E8%AF%A6%E8%A7%A3) — Technical deep-dive on Google OKF and deterministic navigation vs RAG
+- [PageIndex (VectifyAI)](https://github.com/VectifyAI/PageIndex) — Vectorless, reasoning-based tree-index RAG framework (complementary to OKF for static long documents)
+- [Agent Skills Open Standard (`agentskills.io`)](https://agentskills.io) — Portable skill format for AI coding agents
+
 ## License
 
 MIT
