@@ -22,7 +22,9 @@ Works out of the box with **Claude Code**, **Codex**, **Antigravity**, **WorkBud
 
 ## Quick Install
 
-### Option 1: `npx skills` (Recommended)
+### Option 1: `npx skills` (Recommended, requires Node >= 20)
+
+> Requires **Node.js >= 20** (if you are on Node 18 or prefer zero Node dependency, use Option 2 `./install.sh`).
 
 ```bash
 # Install all OKF skills globally
@@ -72,16 +74,25 @@ cd okf-skill
 Every skill automatically prefers `okf` CLI when **`okf-sdk`** is installed, and seamlessly falls back to the bundled Python 3 stdlib script `skills/okf/scripts/okf_check.py` (no `pip install` needed):
 
 ```bash
-# 1. Audit an OKF repository
+# 1. Bootstrap a minimal OKF skeleton (presets: project | memory | company)
+python3 skills/okf/scripts/okf_check.py init ./agent_brain --preset memory
+
+# 2. One-turn context bundle: load entry node + 1-hop [[wiki-links]] within line budget
+python3 skills/okf/scripts/okf_check.py context ./agent_brain index --hops 1 --max-lines 300
+
+# 3. Fast keyword search across id, title, tags, and body
+python3 skills/okf/scripts/okf_check.py search ./agent_brain "preferences"
+
+# 4. Audit an OKF repository
 python3 skills/okf/scripts/okf_check.py lint ./agent_brain --stale-days 90
 
-# 2. Export 2D/3D Graph JSON (for ECharts, D3, 3d-force-graph, Three.js)
+# 5. Export 2D/3D Graph JSON (for ECharts, D3, 3d-force-graph, Three.js)
 python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format json -o graph.json
 
-# 3. Render Mermaid preview
+# 6. Render Mermaid preview
 python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format mermaid
 
-# 4. Run 2-hop impact / backlink blast-radius analysis
+# 7. Run 2-hop impact / backlink blast-radius analysis
 python3 skills/okf/scripts/okf_check.py impact ./agent_brain analytics/tables/customers --hops 2
 ```
 

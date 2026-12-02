@@ -40,6 +40,15 @@ class TestSkillCompliance(unittest.TestCase):
             self.assertRegex(name, self.NAME_RE)
             self.assertLessEqual(len(name), 64)
             self.assertIn("description", fm)
+            self.assertIsInstance(fm["description"], str)
+            self.assertGreater(len(fm["description"]), 20)
+
+    def test_multiline_yaml_folded_and_literal_scalars(self) -> None:
+        text = "---\ntype: note\nsummary: >\n  line one\n  line two\nnotes: |\n  alpha\n  beta\n---\nBody\n"
+        fm, _ = okf_check.parse_frontmatter(text)
+        assert fm is not None
+        self.assertEqual(fm["summary"], "line one line two")
+        self.assertEqual(fm["notes"], "alpha\nbeta")
 
 
 class TestOkfCheck(unittest.TestCase):
@@ -228,6 +237,59 @@ Missing type and causes ambiguous [[customers]] + broken [[does/not/exist]].
             impacted_ids = {i["id"] for i in data["impacted"]}
             self.assertIn("analytics/metrics/wau", impacted_ids)
             self.assertIn("index", impacted_ids)
+
+    def test_init_search_and_context_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "brain"
+            # 1. init preset
+            p_init = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "init", str(root), "--preset", "project"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Initialized OKF (project)", p_init.stdout)
+
+            # 2. lint passes cleanly right after init
+            p_lint = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "lint", str(root), "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(p_lint.stdout)["error_count"], 0)
+
+            # 3. search finds commands
+            p_search = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "search", str(root), "commands", "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            hits = json.loads(p_search.stdout)
+            self.assertEqual(hits[0]["id"], "commands")
+
+            # 4. context bundles architecture + 1-hop [[commands]] in one call
+            p_ctx = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "context", str(root), "architecture", "--hops", "1", "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            bundle = json.loads(p_ctx.stdout)
+            bundled_ids = [f["id"] for f in bundle["files"]]
+            self.assertEqual(bundled_ids, ["architecture", "commands"])
+
+            # 5. line budget clips cleanly
+            p_clip = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "context", str(root), "index", "--hops", "1", "--max-lines", "10", "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            clipped = json.loads(p_clip.stdout)
+            self.assertTrue(clipped["truncated"])
+            self.assertLessEqual(clipped["total_lines"], 10)
 
 
 if __name__ == "__main__":

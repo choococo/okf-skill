@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Zero-dependency OKF v0.1 offline checker, 2D/3D graph exporter, and impact analyzer.
+"""Zero-dependency OKF v0.2 offline toolkit for AI coding agents.
 
 Uses only Python 3 standard library so `okf-skill` works immediately on any machine
 even before `okf-sdk` (`okf` CLI) is installed.
 
 Subcommands:
+    init    <root> [--preset project|memory|company] [--overwrite]
+    search  <root> <query> [--limit 10] [--json]
+    context <root> <node_id> [--hops 1] [--max-lines 300] [--json]
     lint    <root> [--stale-days 90] [--max-lines 200] [--json]
     graph   <root> [--format json|mermaid] [--output FILE] [--include-sources] [--include-journals]
     impact  <root> <node_id> [--hops 2] [--json]
@@ -45,8 +48,10 @@ def strip_code_and_fences(lines: list[str]) -> list[tuple[int, str]]:
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, Any] | None, int]:
-    """Minimal stdlib YAML frontmatter parser for OKF v0.1 files.
+    """Minimal stdlib YAML frontmatter parser for OKF files.
 
+    Handles scalar strings, folded/literal multiline blocks (`>` / `|`), inline lists
+    (`[a, b]`), and indented YAML lists (`- item` / `- source: ...`).
     Returns (frontmatter_dict_or_None, body_start_line_1based).
     """
     lines = text.splitlines()
@@ -63,6 +68,7 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any] | None, int]:
 
     fm: dict[str, Any] = {}
     current_key: str | None = None
+    multiline_mode: str | None = None  # ">" or "|"
 
     for raw in lines[1:end_idx]:
         stripped = raw.strip()
@@ -71,6 +77,11 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any] | None, int]:
 
         if raw.startswith((" ", "\t")) or stripped.startswith("- "):
             if current_key is None:
+                continue
+            if multiline_mode is not None and not stripped.startswith("- "):
+                sep = " " if multiline_mode == ">" else "\n"
+                prev = str(fm.get(current_key, ""))
+                fm[current_key] = f"{prev}{sep}{stripped}".strip() if prev else stripped
                 continue
             item = stripped[2:].strip() if stripped.startswith("- ") else stripped
             if item.startswith("source:"):
@@ -87,7 +98,11 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any] | None, int]:
             key = key.strip()
             val = val.strip()
             current_key = key
-            if val == "":
+            multiline_mode = None
+            if val in (">", ">-", "|", "|-"):
+                multiline_mode = ">" if val.startswith(">") else "|"
+                fm[key] = ""
+            elif val == "":
                 fm[key] = []
             elif val.startswith("[") and val.endswith("]"):
                 inner = val[1:-1].strip()
@@ -160,7 +175,10 @@ def build_repo_state(root: Path) -> dict[str, Any]:
         nodes[node_id] = {
             "id": node_id,
             "path": path.relative_to(root).as_posix(),
+            "abs_path": path,
             "frontmatter": fm,
+            "text": text,
+            "body": "\n".join(lines[body_start - 1 :]).strip(),
             "line_count": len(lines),
             "raw_links": links,
             "group": group,
@@ -177,10 +195,7 @@ def resolve_link(
     nodes: dict[str, dict[str, Any]],
     short_name_map: dict[str, list[str]],
 ) -> tuple[str, list[str]]:
-    """Resolve a wiki-link target.
-
-    Returns (status, matches) where status is 'ok', 'broken', or 'ambiguous'.
-    """
+    """Resolve a wiki-link target -> ('ok' | 'broken' | 'ambiguous', matches)."""
     normalized = target.strip("/")
     if normalized in nodes:
         return "ok", [normalized]
@@ -192,6 +207,265 @@ def resolve_link(
             return "ok", candidates
         return "ambiguous", candidates
     return "broken", []
+
+
+# ---- Subcommand: init ----
+
+
+def _preset_files(preset: str, today: str) -> dict[str, str]:
+    if preset == "memory":
+        return {
+            "index.md": (
+                f"---\ntype: index\nid: index\ntitle: Agent Brain\nupdated_at: {today}\n---\n\n"
+                "# Agent Brain\n\nRoot map for multi-agent persistent memory.\n\n"
+                "## Core Domains\n\n"
+                "- [[profile/preferences]] — Coding style, workflow, and communication preferences\n"
+                "- [[profile/environment]] — Local OS, tooling, and environment conventions\n"
+                "- [[projects/index]] — Project-specific architectures and gotchas\n"
+                "- [[playbooks/index]] — Reusable operational SOPs\n"
+            ),
+            "profile/preferences.md": (
+                f"---\ntype: preference\nid: profile/preferences\ntitle: User Preferences\n"
+                f"updated_at: {today}\ntags: [profile]\n---\n\n"
+                "# User Preferences\n\nRecord durable personal and engineering preferences here.\n"
+            ),
+            "profile/environment.md": (
+                f"---\ntype: preference\nid: profile/environment\ntitle: Local Environment\n"
+                f"updated_at: {today}\ntags: [profile, env]\n---\n\n"
+                "# Local Environment\n\nDocument OS, runtime versions, and local path conventions.\n"
+            ),
+            "projects/index.md": (
+                f"---\ntype: index\nid: projects/index\ntitle: Projects\nupdated_at: {today}\n---\n\n"
+                "# Projects\n\nRegister active project knowledge maps here.\n"
+            ),
+            "playbooks/index.md": (
+                f"---\ntype: index\nid: playbooks/index\ntitle: Playbooks\nupdated_at: {today}\n---\n\n"
+                "# Playbooks\n\nReusable debugging, deployment, and workflow playbooks.\n"
+            ),
+        }
+
+    if preset == "company":
+        return {
+            "index.md": (
+                f"---\ntype: index\nid: index\ntitle: Company Brain\nupdated_at: {today}\n---\n\n"
+                "# Company Brain\n\nDeterministic Single Source of Truth (SSOT) for enterprise knowledge.\n\n"
+                "## Domains\n\n"
+                "- [[engineering/index]] — Architecture, services, and API contracts\n"
+                "- [[analytics/index]] — Canonical business metrics and database schemas\n"
+                "- [[operations/index]] — Runbooks and incident playbooks\n"
+            ),
+            "engineering/index.md": (
+                f"---\ntype: index\nid: engineering/index\ntitle: Engineering\nupdated_at: {today}\n---\n\n"
+                "# Engineering\n\nArchitecture definitions and API contracts.\n"
+            ),
+            "analytics/index.md": (
+                f"---\ntype: index\nid: analytics/index\ntitle: Analytics\nupdated_at: {today}\n---\n\n"
+                "# Analytics\n\nCanonical business metrics and table schemas.\n"
+            ),
+            "operations/index.md": (
+                f"---\ntype: index\nid: operations/index\ntitle: Operations\nupdated_at: {today}\n---\n\n"
+                "# Operations\n\nProduction runbooks and operational guides.\n"
+            ),
+        }
+
+    return {
+        "index.md": (
+            f"---\ntype: index\nid: index\ntitle: Project Brain\nupdated_at: {today}\n---\n\n"
+            "# Project Brain\n\nDeterministic knowledge map for this repository.\n\n"
+            "## Core Concepts\n\n"
+            "- [[architecture]] — System modules, boundaries, and data flow\n"
+            "- [[commands]] — Build, test, lint, and deployment commands\n"
+            "- [[gotchas]] — Known pitfalls and hard-won rules\n"
+        ),
+        "architecture.md": (
+            f"---\ntype: architecture\nid: architecture\ntitle: Architecture Overview\n"
+            f"updated_at: {today}\ntags: [core]\n---\n\n"
+            "# Architecture Overview\n\nSummarize core modules and boundaries. See [[commands]] for workflows.\n"
+        ),
+        "commands.md": (
+            f"---\ntype: runbook\nid: commands\ntitle: Common Commands\n"
+            f"updated_at: {today}\ntags: [core, cli]\n---\n\n"
+            "# Common Commands\n\nList verified build, test, and lint commands.\n"
+        ),
+        "gotchas.md": (
+            f"---\ntype: gotcha\nid: gotchas\ntitle: Known Gotchas\n"
+            f"updated_at: {today}\ntags: [core]\n---\n\n"
+            "# Known Gotchas\n\nCapture recurring bugs and constraints so agents avoid repeating mistakes.\n"
+        ),
+    }
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    today = date.today().isoformat()
+    root.mkdir(parents=True, exist_ok=True)
+    for d in ("sources", "journals"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+
+    created: list[str] = []
+    for rel, content in _preset_files(args.preset, today).items():
+        dest = root / rel
+        if dest.exists() and not args.overwrite:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        created.append(rel)
+
+    print(f"Initialized OKF ({args.preset}) at {root} ({len(created)} files created)")
+    for rel in created:
+        print(f"  + {rel}")
+    return 0
+
+
+# ---- Subcommand: search ----
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    if not root.exists():
+        print(f"Error: directory not found: {root}", file=sys.stderr)
+        return 2
+
+    tokens = [t.lower() for t in args.query.split() if t.strip()]
+    if not tokens:
+        return 0
+
+    state = build_repo_state(root)
+    hits: list[dict[str, Any]] = []
+    for nid, info in state["nodes"].items():
+        fm = info["frontmatter"] or {}
+        title = str(fm.get("title") or Path(nid).name)
+        doc_type = str(fm.get("type") or "unknown")
+        tags = fm.get("tags") if isinstance(fm.get("tags"), list) else []
+        tags_str = " ".join(str(t) for t in tags).lower()
+        body_low = info["body"].lower()
+
+        score = 0
+        for tok in tokens:
+            if tok in nid.lower():
+                score += 5
+            if tok in title.lower():
+                score += 4
+            if tok in tags_str:
+                score += 3
+            if tok in body_low:
+                score += 1
+
+        if score > 0:
+            snippet = ""
+            for line in info["body"].splitlines():
+                if any(tok in line.lower() for tok in tokens):
+                    snippet = line.strip()[:140]
+                    break
+            hits.append({
+                "id": nid,
+                "path": info["path"],
+                "title": title,
+                "type": doc_type,
+                "score": score,
+                "snippet": snippet,
+            })
+
+    hits.sort(key=lambda h: (-h["score"], h["id"]))
+    hits = hits[: args.limit]
+
+    if args.json:
+        print(json.dumps(hits, ensure_ascii=False, indent=2))
+    else:
+        if not hits:
+            print(f"No matches for `{args.query}` in {root}")
+        for h in hits:
+            print(f"[{h['score']}] {h['id']} ({h['type']}) — {h['title']}")
+            if h["snippet"]:
+                print(f"    {h['snippet']}")
+    return 0
+
+
+# ---- Subcommand: context (1-turn bundled progressive disclosure) ----
+
+
+def cmd_context(args: argparse.Namespace) -> int:
+    """Load a target node + N-hop [[wiki-link]] dependencies in one turn within a line budget."""
+    root = Path(args.root).resolve()
+    if not root.exists():
+        print(f"Error: directory not found: {root}", file=sys.stderr)
+        return 2
+
+    state = build_repo_state(root)
+    nodes = state["nodes"]
+    short_name_map = state["short_name_map"]
+
+    target = args.node_id.strip("/")
+    if target.endswith(".md"):
+        target = target[:-3]
+    status, matches = resolve_link(target, nodes, short_name_map)
+    if status != "ok":
+        print(f"Error: node not found or ambiguous: {target}", file=sys.stderr)
+        return 2
+
+    start_id = matches[0]
+    visited = {start_id}
+    queue: deque[tuple[str, int]] = deque([(start_id, 0)])
+    bundle: list[dict[str, Any]] = []
+    used_lines = 0
+    truncated = False
+
+    while queue:
+        curr, depth = queue.popleft()
+        info = nodes[curr]
+        remaining = args.max_lines - used_lines
+        if remaining <= 0:
+            truncated = True
+            break
+
+        content_lines = info["text"].splitlines()
+        clipped = False
+        if len(content_lines) > remaining:
+            content_lines = content_lines[:remaining]
+            clipped = True
+            truncated = True
+
+        used_lines += len(content_lines)
+        bundle.append({
+            "id": curr,
+            "path": info["path"],
+            "hop": depth,
+            "lines": len(content_lines),
+            "clipped": clipped,
+            "content": "\n".join(content_lines),
+        })
+
+        if depth < args.hops and not clipped:
+            for _, link_target in info["raw_links"]:
+                st, ms = resolve_link(link_target, nodes, short_name_map)
+                if st == "ok" and ms[0] not in visited:
+                    visited.add(ms[0])
+                    queue.append((ms[0], depth + 1))
+
+    payload = {
+        "root": str(root),
+        "entry": start_id,
+        "hops": args.hops,
+        "total_lines": used_lines,
+        "truncated": truncated,
+        "files": bundle,
+    }
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(f"# OKF Context Bundle: `{start_id}` ({len(bundle)} files, {used_lines} lines, hops<={args.hops})\n")
+        for item in bundle:
+            marker = " [CLIPPED]" if item["clipped"] else ""
+            print(f"=== [{item['hop']}-hop] {item['path']}{marker} ===")
+            print(item["content"])
+            print()
+        if truncated:
+            print(f"[Notice] Output capped at --max-lines {args.max_lines}. Increase --max-lines or query specific sub-nodes.")
+    return 0
+
+
+# ---- Subcommand: lint ----
 
 
 def cmd_lint(args: argparse.Namespace) -> int:
@@ -303,6 +577,9 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+# ---- Subcommand: graph & impact ----
+
+
 def build_graph_data(
     root: Path,
     include_sources: bool = False,
@@ -337,7 +614,6 @@ def build_graph_data(
 
     for nid in sorted(included_ids):
         info = nodes[nid]
-        # 1. Explicit wiki-links
         for _, target in info["raw_links"]:
             status, matches = resolve_link(target, nodes, short_name_map)
             if status == "ok":
@@ -345,7 +621,6 @@ def build_graph_data(
             else:
                 broken_links += 1
 
-        # 2. Directory hierarchy edges (parent index -> child)
         if nid != "index":
             parts = nid.split("/")
             parent_index = f"{'/'.join(parts[:-1])}/index" if len(parts) > 1 and not info["is_index"] else (
@@ -354,7 +629,6 @@ def build_graph_data(
             if parent_index in included_ids and parent_index != nid:
                 add_edge(parent_index, nid, "hierarchy", 0.5)
 
-        # 3. Citations referencing internal nodes
         fm = info["frontmatter"] or {}
         citations = fm.get("citations") or []
         if isinstance(citations, list):
@@ -460,7 +734,6 @@ def cmd_impact(args: argparse.Namespace) -> int:
         print(f"Error: node not found: {target_id}", file=sys.stderr)
         return 2
 
-    # Reverse adjacency: who links to / cites `target`
     reverse_adj: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for e in graph["links"]:
         if e["relation"] in ("link", "citation"):
@@ -507,8 +780,29 @@ def cmd_impact(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="okf_check.py", description="OKF v0.1 offline checker & graph tool")
+    parser = argparse.ArgumentParser(prog="okf_check.py", description="OKF v0.2 offline toolkit for AI agents")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="Bootstrap a minimal OKF repository skeleton")
+    p_init.add_argument("root", help="Target OKF repository directory")
+    p_init.add_argument("--preset", choices=["project", "memory", "company"], default="project")
+    p_init.add_argument("--overwrite", action="store_true", help="Overwrite existing files")
+    p_init.set_defaults(func=cmd_init)
+
+    p_search = sub.add_parser("search", help="Fast local keyword search across OKF id/title/tags/body")
+    p_search.add_argument("root", help="Path to OKF repository root")
+    p_search.add_argument("query", help="Search keywords")
+    p_search.add_argument("--limit", type=int, default=10, help="Max results (default: 10)")
+    p_search.add_argument("--json", action="store_true", help="Output JSON results")
+    p_search.set_defaults(func=cmd_search)
+
+    p_ctx = sub.add_parser("context", help="Bundle a node + N-hop [[wiki-links]] in one turn")
+    p_ctx.add_argument("root", help="Path to OKF repository root")
+    p_ctx.add_argument("node_id", help="Entry node ID (e.g. index or architecture)")
+    p_ctx.add_argument("--hops", type=int, default=1, help="Max link expansion depth (default: 1)")
+    p_ctx.add_argument("--max-lines", type=int, default=300, help="Line budget cap (default: 300)")
+    p_ctx.add_argument("--json", action="store_true", help="Output JSON bundle")
+    p_ctx.set_defaults(func=cmd_context)
 
     p_lint = sub.add_parser("lint", help="Audit OKF repository health")
     p_lint.add_argument("root", help="Path to OKF repository root")

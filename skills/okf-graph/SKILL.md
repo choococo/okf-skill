@@ -3,34 +3,34 @@ name: okf-graph
 description: >
   Export an OKF knowledge graph for 2D/3D frontend visualization (ECharts, D3,
   3d-force-graph, Three.js), render a Mermaid preview, or run N-hop impact and
-  backlink analysis on a concept node. Use when visualizing OKF knowledge or
-  checking blast radius, or when the user invokes /okf-graph.
+  backlink analysis on a concept node. Use for 知识图谱, 导出图谱, 影响分析,
+  反向链接, blast radius, or when the user invokes /okf-graph.
 argument-hint: "[export|impact] [okf_root] [node_id] [--format json|mermaid] [--hops 2]"
 license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   author: "okf-ecosystem"
 ---
 
 # OKF Graph — 2D/3D Export & Impact Analysis
 
-Turn explicit OKF `[[wiki-links]]`, directory hierarchy, and citations into structured graph data or blast-radius reports. See `../okf/references/graph-schema.md` for the exact JSON schema.
+Turn explicit OKF `[[wiki-links]]`, directory hierarchy, and citations into structured graph data or blast-radius reports. See `<abs-skills-root>/okf/references/graph-schema.md` for the exact JSON schema.
 
 ## 1. Export Graph for 2D / 3D Frontends or Mermaid
 
-Prefer `okf graph` if `okf` CLI (`okf-sdk`) is installed; otherwise use the bundled script:
+Prefer `okf graph` if `okf` CLI (`okf-sdk`) is installed; otherwise use the bundled script via its **absolute path** resolved from this `SKILL.md`'s parent directory (`<abs-skills-root>/okf/scripts/okf_check.py`):
 
 ```bash
 # Standard 2D/3D Graph JSON (curated concepts only by default)
-python3 ../okf/scripts/okf_check.py graph <okf_root> --format json --output graph.json
+python3 "<abs-skills-root>/okf/scripts/okf_check.py" graph <okf_root> --format json --output graph.json
 
 # Include sources/ and journals/ if requested
-python3 ../okf/scripts/okf_check.py graph <okf_root> --format json --include-sources --include-journals
+python3 "<abs-skills-root>/okf/scripts/okf_check.py" graph <okf_root> --format json --include-sources --include-journals
 
 # Quick Mermaid diagram for docs or chat preview
-python3 ../okf/scripts/okf_check.py graph <okf_root> --format mermaid
+python3 "<abs-skills-root>/okf/scripts/okf_check.py" graph <okf_root> --format mermaid
 ```
 
 ## 2. Blast-Radius / Impact Analysis (Backlinks)
@@ -38,7 +38,7 @@ python3 ../okf/scripts/okf_check.py graph <okf_root> --format mermaid
 When modifying a schema, metric, API, or shared module, trace who depends on it before making changes:
 
 ```bash
-python3 ../okf/scripts/okf_check.py impact <okf_root> <node_id> --hops 2
+python3 "<abs-skills-root>/okf/scripts/okf_check.py" impact <okf_root> <node_id> --hops 2
 ```
 
 ## 3. Summarize Results

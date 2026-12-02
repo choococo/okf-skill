@@ -2,15 +2,15 @@
 name: okf-init
 description: >
   Bootstrap a minimal, deterministic OKF knowledge base or multi-agent memory
-  skeleton (project, memory, or company preset) in minutes without bulk-converting
-  every file. Use when starting a new OKF repo, setting up agent_brain/ or
-  company_brain/, or when the user invokes /okf-init.
+  skeleton (project, memory, or company preset) in seconds without bulk-converting
+  every file. Use when initializing an OKF repo, 初始化知识库, 创建项目大脑,
+  创建 agent_brain / company_brain, or when the user invokes /okf-init.
 argument-hint: "[target_dir] [--preset project|memory|company]"
 license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   author: "okf-ecosystem"
 ---
 
@@ -20,33 +20,26 @@ Initialize a lean, immediately usable OKF repository. Follow the 80/20 rule: sca
 
 ## 1. Choose Preset & Target Directory
 
-If the user did not specify a preset, pick the best fit or ask briefly:
+- **`project`** (default for code repos, e.g. `docs/brain/` or `.okf/`): `index.md`, `architecture.md`, `commands.md`, `gotchas.md`, `journals/`, `sources/`
+- **`memory`** (multi-agent personal/workspace memory, e.g. `agent_brain/`): `index.md`, `profile/preferences.md`, `profile/environment.md`, `projects/index.md`, `playbooks/index.md`, `journals/`, `sources/`
+- **`company`** (enterprise SSOT, e.g. `company_brain/`): `index.md`, `engineering/index.md`, `analytics/index.md`, `operations/index.md`, `journals/`, `sources/`
 
-- **`project`** (default for code repos, e.g. `docs/brain/` or `.okf/`):
-  - `index.md`, `architecture.md`, `commands.md`, `gotchas.md`, `journals/`, `sources/`
-- **`memory`** (for multi-agent personal/workspace memory, e.g. `agent_brain/`):
-  - `index.md`, `profile/preferences.md`, `profile/environment.md`, `projects/index.md`, `playbooks/index.md`, `journals/`, `sources/`
-- **`company`** (for team/enterprise SSOT, e.g. `company_brain/`):
-  - `index.md`, `engineering/index.md`, `analytics/index.md`, `operations/index.md`, `journals/`, `sources/`
+## 2. Scaffold in One Command
 
-## 2. Inspect Existing Context (Fast Scan Only)
+Prefer `okf init <target_dir> --preset <preset>` if `okf` CLI is installed. Otherwise run `okf_check.py` using the **absolute path** derived from this `SKILL.md`'s parent directory (`<skills-root>/okf/scripts/okf_check.py`, never a bare `../` relative to the project `cwd`):
 
-If initializing inside an existing codebase (`project` preset), read only top-level manifests (`README.md`, `package.json`, `pyproject.toml`, `go.mod`, `Makefile`, top-level directory listing) to populate real facts in `architecture.md` and `commands.md`. Never invent commands or file paths.
+```bash
+python3 "<abs-skills-root>/okf/scripts/okf_check.py" init <target_dir> --preset <project|memory|company>
+```
 
-## 3. Create Files Using OKF v0.1 Templates
+## 3. Populate Real Facts (`project` Preset)
 
-Follow the templates in `../okf/assets/templates/` (`index.md.tpl`, `concept.md.tpl`, `journal.md.tpl`):
-
-1. Every `.md` file starts with YAML frontmatter containing at least `type`, `id`, `title`, and today's `updated_at` (`YYYY-MM-DD`).
-2. Root `index.md` stays under **100 lines** and links every created concept via `[[root-relative-path]]`.
-3. Add `citations` pointing to real source files (e.g. `pyproject.toml`, `README.md`) where applicable.
+If initializing inside an existing codebase, inspect only top-level manifests (`README.md`, `package.json`, `pyproject.toml`, `go.mod`, `Makefile`, top-level directory listing) and fill verified facts into `architecture.md` and `commands.md`. Never invent commands or paths.
 
 ## 4. Verify Immediately
 
-Run `okf lint <target_dir>` if `okf` CLI is installed, otherwise run:
-
 ```bash
-python3 ../okf/scripts/okf_check.py lint <target_dir>
+python3 "<abs-skills-root>/okf/scripts/okf_check.py" lint <target_dir>
 ```
 
-Confirm zero broken links, zero orphans, and zero missing `type` fields before reporting completion.
+Confirm 0 errors and 0 warnings before reporting completion.

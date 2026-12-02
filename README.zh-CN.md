@@ -22,7 +22,9 @@
 
 ## 快速安装
 
-### 方式一：`npx skills`（推荐）
+### 方式一：`npx skills`（推荐，需 Node >= 20）
+
+> 需要 **Node.js >= 20**（若本机为 Node 18 或希望零 Node 依赖，直接使用方式二 `./install.sh`）。
 
 ```bash
 # 全局安装全部 OKF Skills
@@ -75,16 +77,25 @@ cd okf-skill
 当本机安装了 **`okf-sdk`**（`okf` CLI）时，所有 Skill 会自动优先调用 `okf` CLI；未安装时则自动降级使用内置的纯 Python 3 标准库脚本 `skills/okf/scripts/okf_check.py`（无需安装任何第三方依赖）：
 
 ```bash
-# 1. 巡检 OKF 仓库健康度（支持 --json 接入 CI）
+# 1. 10ms 一键初始化最小 OKF 骨架（预设：project | memory | company）
+python3 skills/okf/scripts/okf_check.py init ./agent_brain --preset memory
+
+# 2. 单轮打包加载目标节点 + 1 跳 [[双链]] 依赖（编程 Agent 提速核心命令）
+python3 skills/okf/scripts/okf_check.py context ./agent_brain index --hops 1 --max-lines 300
+
+# 3. 毫秒级本地关键词检索（按 id / title / tags / 正文打分排序）
+python3 skills/okf/scripts/okf_check.py search ./agent_brain "preferences"
+
+# 4. 巡检 OKF 仓库健康度（支持 --json 接入 CI）
 python3 skills/okf/scripts/okf_check.py lint ./agent_brain --stale-days 90
 
-# 2. 导出 2D/3D 前端标准 Graph JSON（兼容 ECharts / D3 / 3d-force-graph / Three.js）
+# 5. 导出 2D/3D 前端标准 Graph JSON（兼容 ECharts / D3 / 3d-force-graph / Three.js）
 python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format json -o graph.json
 
-# 3. 导出 Mermaid 流程图用于文档或聊天快速预览
+# 6. 导出 Mermaid 流程图用于文档或聊天快速预览
 python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format mermaid
 
-# 4. N 跳反向链接影响范围分析（修改表结构/指标/接口前查下游依赖）
+# 7. N 跳反向链接影响范围分析（修改表结构/指标/接口前查下游依赖）
 python3 skills/okf/scripts/okf_check.py impact ./agent_brain analytics/tables/customers --hops 2
 ```
 

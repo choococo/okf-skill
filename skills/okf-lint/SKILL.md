@@ -4,13 +4,13 @@ description: >
   Audit an OKF knowledge base or agent memory repository for health issues:
   missing YAML frontmatter `type`, broken or ambiguous [[wiki-links]], orphan
   files, oversized files (>200 lines), and stale timestamps. Use for OKF QA,
-  pre-commit checks, or when the user invokes /okf-lint.
+  检查知识库, 死链检查, 孤岛检测, or when the user invokes /okf-lint.
 argument-hint: "[okf_root] [--stale-days 90] [--json]"
 license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   author: "okf-ecosystem"
 ---
 
@@ -20,11 +20,11 @@ Run a fast, deterministic audit of an OKF repository without modifying files unl
 
 ## 1. Run the Checker
 
-1. Prefer `okf lint <okf_root>` if `okf` CLI (`okf-sdk`) is installed.
-2. Otherwise run the bundled zero-dependency checker:
+1. Prefer `okf lint <okf_root>` if `okf` CLI (`okf-sdk`) is installed on `PATH`.
+2. Otherwise run `okf_check.py` using the **absolute path** resolved from this `SKILL.md`'s parent directory (`<abs-skills-root>/okf/scripts/okf_check.py`, never a bare `../` relative to the project `cwd`):
 
 ```bash
-python3 ../okf/scripts/okf_check.py lint <okf_root> --stale-days 90
+python3 "<abs-skills-root>/okf/scripts/okf_check.py" lint <okf_root> --stale-days 90
 ```
 
 Pass `--json` when machine-readable output is needed.

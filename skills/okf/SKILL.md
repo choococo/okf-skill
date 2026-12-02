@@ -2,59 +2,56 @@
 name: okf
 description: >
   Navigate, maintain, and query an Open Knowledge Format (OKF) repository using
-  deterministic index.md navigation, explicit [[wiki-links]], and graded memory
-  writes. Use when working with an OKF knowledge base, agent memory/brain
-  directory, deterministic context optimization, or when the user invokes /okf.
-argument-hint: "[query | init | update | lint | graph] [path]"
+  deterministic index.md navigation, 1-turn [[wiki-link]] context bundling, and
+  graded agent memory writes. Use for OKF knowledge bases, agent_brain / memory,
+  deterministic context optimization, 查知识库, 查项目规范, 查架构文档, 记忆优化, or /okf.
+argument-hint: "[query | context | search | init | update | lint | graph] [path]"
 license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
-  Zero required dependencies; optionally uses `okf` CLI (okf-sdk) or bundled
-  Python 3 stdlib script `scripts/okf_check.py`.
+  Zero required dependencies; prefers `okf` CLI (okf-sdk) when installed and
+  falls back to bundled Python 3 stdlib script `scripts/okf_check.py`.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   author: "okf-ecosystem"
 ---
 
 # OKF — Deterministic Knowledge & Agent Memory
 
-Navigate an OKF repository deterministically instead of guessing with broad unstructured scans. Read `references/okf-spec.md` only when you need the full schema.
+Navigate an OKF repository deterministically in 1–2 tool turns instead of burning tokens on broad scans. Read `references/okf-spec.md` only when you need the full schema.
 
-## 1. Locate the OKF Root
+## 1. Locate the OKF Root & Script Path
 
-Look for an OKF root containing `index.md` with `type: index` frontmatter in common locations (`company_brain/`, `agent_brain/`, `brain/`, `memory/`, `docs/brain/`, or the path passed by the user). If none exists and the user asks to create one, run `/okf-init`.
+- **OKF root**: Look for a directory containing `index.md` with `type: index` frontmatter (`company_brain/`, `agent_brain/`, `brain/`, `memory/`, `docs/brain/`, or the path passed by the user). If none exists and the user wants one, invoke `/okf-init`.
+- **Tool resolution (never assume `cwd` is the skill folder)**:
+  1. If `okf` CLI (`okf-sdk`) is on `PATH`, prefer `okf`.
+  2. Otherwise resolve `<okf-script>` as the **absolute path** to `scripts/okf_check.py` inside this skill's own directory (the folder containing this `SKILL.md`).
 
-## 2. Deterministic Retrieval Protocol (Read Path)
+## 2. Fast Deterministic Retrieval Protocol (Read Path)
 
-Follow this strict order before falling back to broad search or RAG:
-
-1. **Read `index.md` first**: Open the root `index.md` to map domains and high-frequency entry points.
-2. **Drill down or fast-jump**:
-   - Small/medium repo (< 100 files): open the target domain's `index.md`, then read the exact concept `.md` file.
-   - Large repo (>= 100 files): grep/search filenames, titles, or YAML `type`/`tags` inside the OKF root to jump directly to 1–3 candidate files.
-3. **Expand `[[wiki-links]]` (1–2 hops)**: Parse explicit `[[concept_path]]` links in the loaded file and read only the dependencies required to answer the task. Strip `#section` anchors and `|alias` display text when resolving paths.
-4. **Cite provenance**: When answering, reference the exact concept file path, `updated_at`, and `citations` if present.
+1. **One-turn context bundle (fastest for coding tasks)**: When you know the entry node (e.g. `index`, `architecture`, or a metric/table ID), pull the node + 1-hop `[[wiki-links]]` in **one single turn**:
+   ```bash
+   python3 "<abs-path-to-okf-skill>/scripts/okf_check.py" context <okf_root> <node_id> --hops 1 --max-lines 300
+   ```
+2. **Fast jump on large repos (>= 50 files)**: Search `id`, `title`, `tags`, and body first, then bundle context for the top hit:
+   ```bash
+   python3 "<abs-path-to-okf-skill>/scripts/okf_check.py" search <okf_root> "<keywords>"
+   ```
+3. **Cite provenance**: Reference exact concept paths, `updated_at`, and `citations` when answering.
 
 ## 3. Graded Write Protocol (Write Path)
 
-Never dump raw conversation logs into curated concept directories:
+- **Episodic / temporary notes** (debugging trails, session logs) → append to `journals/YYYY-MM.md`.
+- **Raw imported documents** (PDF/DOCX/etc.) → isolate under `sources/` (`type: source`) with assets in `assets/<doc_slug>/`.
+- **Durable SSOT concepts** (metrics, schemas, architecture, gotchas, user preferences):
+  1. Search existing files first — **update in place** rather than creating duplicates.
+  2. Include YAML frontmatter with required `type` plus `id`, `title`, `updated_at` (`YYYY-MM-DD`).
+  3. Keep concepts under **200 lines** (`index.md` under **100 lines**); split and cross-link via `[[path]]`.
+  4. Register every new file in its nearest ancestor `index.md` (no orphans).
 
-- **Episodic / temporary notes** (debugging trails, session findings) → append to `journals/YYYY-MM.md`.
-- **Raw imported documents** (converted PDF/DOCX/etc.) → isolate under `sources/` with `type: source` and assets under `assets/<doc_slug>/`.
-- **Durable rules / SSOT concepts** (metrics, schemas, architecture, gotchas, user preferences):
-  1. Search existing files by `id`, `title`, and `tags` first — **update in place** rather than creating duplicates.
-  2. Include YAML frontmatter with required `type` plus recommended `id`, `title`, `updated_at` (`YYYY-MM-DD`).
-  3. Keep concept files under **200 lines** (`index.md` under **100 lines**). Split and cross-link via `[[path]]` if longer.
-  4. Register every new file in its parent `index.md` (no orphan files).
+## 4. Companion Slash Commands
 
-## 4. Tooling Preference
-
-- If `okf` CLI (`okf-sdk`) is installed on `PATH`, prefer `okf lint`, `okf graph`, and `okf init`.
-- Otherwise, use the zero-dependency script `scripts/okf_check.py` (relative to this skill directory) for offline linting, 2D/3D Graph JSON export, and impact analysis.
-
-## 5. Companion Slash Commands
-
-- `/okf-init` — Bootstrap a minimal OKF skeleton (`project`, `memory`, or `company` preset).
+- `/okf-init` — 10ms minimal skeleton bootstrap (`project`, `memory`, or `company` preset).
 - `/okf-update` — Dedup-first concept upsert, journal logging, and consolidation.
-- `/okf-lint` — Check missing `type`, broken/ambiguous `[[links]]`, orphans, oversized or stale files.
+- `/okf-lint` — Audit missing `type`, broken/ambiguous `[[links]]`, orphans, oversized, and stale files.
 - `/okf-graph` — Export 2D/3D Graph JSON, Mermaid preview, or N-hop impact analysis.
