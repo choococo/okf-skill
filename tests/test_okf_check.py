@@ -1,0 +1,234 @@
+"""Unit tests for okf_check.py and agentskills.io SKILL.md compliance."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_PATH = REPO_ROOT / "skills" / "okf" / "scripts" / "okf_check.py"
+SKILLS_DIR = REPO_ROOT / "skills"
+
+sys.path.insert(0, str(SCRIPT_PATH.parent))
+import okf_check  # noqa: E402
+
+
+class TestSkillCompliance(unittest.TestCase):
+    """Verify every SKILL.md follows the agentskills.io specification."""
+
+    NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+    def test_all_skills_valid_frontmatter(self) -> None:
+        skill_dirs = [p for p in SKILLS_DIR.iterdir() if p.is_dir()]
+        self.assertGreaterEqual(len(skill_dirs), 5)
+
+        for sdir in skill_dirs:
+            skill_md = sdir / "SKILL.md"
+            self.assertTrue(skill_md.exists(), f"Missing SKILL.md in {sdir}")
+            text = skill_md.read_text(encoding="utf-8")
+            fm, _ = okf_check.parse_frontmatter(text)
+            self.assertIsNotNone(fm, f"Missing YAML frontmatter in {skill_md}")
+            assert fm is not None
+
+            name = fm.get("name", "")
+            self.assertEqual(name, sdir.name, f"Skill name `{name}` must match folder `{sdir.name}`")
+            self.assertRegex(name, self.NAME_RE)
+            self.assertLessEqual(len(name), 64)
+            self.assertIn("description", fm)
+
+
+class TestOkfCheck(unittest.TestCase):
+    """Test lint, graph export, and impact analysis on fixture OKF repos."""
+
+    def _write(self, root: Path, rel: str, content: str) -> None:
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content.strip() + "\n", encoding="utf-8")
+
+    def _build_valid_repo(self, root: Path) -> None:
+        self._write(
+            root,
+            "index.md",
+            """
+---
+type: index
+id: index
+title: Company Brain
+updated_at: 2026-12-02
+---
+
+# Company Brain
+
+- [[analytics/metrics/wau]]
+- [[analytics/tables/customers]]
+""",
+        )
+        self._write(
+            root,
+            "analytics/tables/customers.md",
+            """
+---
+type: schema
+id: analytics/tables/customers
+title: Customers Table
+owner: data-eng@example.com
+updated_at: 2026-12-02
+tags: [core, table]
+---
+
+# Customers Table
+
+Primary user dimension table.
+""",
+        )
+        self._write(
+            root,
+            "analytics/metrics/wau.md",
+            """
+---
+type: metric
+id: analytics/metrics/wau
+title: Weekly Active Users
+owner: analytics@example.com
+updated_at: 2026-12-02
+tags: [kpi]
+---
+
+# WAU
+
+Uses [[analytics/tables/customers#pk|Customers]] and [[customers]].
+""",
+        )
+        self._write(
+            root,
+            "sources/raw-report.md",
+            """
+---
+type: source
+id: sources/raw-report
+title: Raw PDF Report
+updated_at: 2026-12-02
+---
+
+Raw ingested source.
+""",
+        )
+        self._write(
+            root,
+            "journals/2026-12.md",
+            """
+---
+type: journal
+id: journals/2026-12
+title: Journal 2026-12
+updated_at: 2026-12-02
+---
+
+Session log.
+""",
+        )
+
+    def test_lint_passes_on_valid_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_valid_repo(root)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "lint", str(root), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            report = json.loads(proc.stdout)
+            self.assertEqual(report["error_count"], 0)
+            self.assertEqual(report["warning_count"], 0)
+
+    def test_lint_detects_broken_ambiguous_missing_type_and_orphan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_valid_repo(root)
+            # Duplicate short name `customers`
+            self._write(
+                root,
+                "crm/customers.md",
+                """
+---
+id: crm/customers
+title: CRM Customers
+updated_at: 2026-12-02
+---
+
+Missing type and causes ambiguous [[customers]] + broken [[does/not/exist]].
+""",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "lint", str(root), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+            report = json.loads(proc.stdout)
+            error_codes = {e["code"] for e in report["errors"]}
+            warn_codes = {w["code"] for w in report["warnings"]}
+            self.assertIn("missing_type", error_codes)
+            self.assertIn("broken_link", error_codes)
+            self.assertIn("ambiguous_link", error_codes)
+            self.assertIn("orphan_node", warn_codes)
+
+    def test_graph_export_excludes_sources_and_journals_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_valid_repo(root)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "graph", str(root), "--format", "json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            graph = json.loads(proc.stdout)
+            node_ids = {n["id"] for n in graph["nodes"]}
+            self.assertEqual(node_ids, {"index", "analytics/metrics/wau", "analytics/tables/customers"})
+            self.assertGreaterEqual(graph["stats"]["edge_count"], 2)
+
+            # Mermaid export
+            m_proc = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "graph", str(root), "--format", "mermaid"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertTrue(m_proc.stdout.startswith("flowchart LR"))
+
+    def test_impact_analysis_finds_dependents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_valid_repo(root)
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT_PATH),
+                    "impact",
+                    str(root),
+                    "analytics/tables/customers",
+                    "--hops",
+                    "2",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            data = json.loads(proc.stdout)
+            impacted_ids = {i["id"] for i in data["impacted"]}
+            self.assertIn("analytics/metrics/wau", impacted_ids)
+            self.assertIn("index", impacted_ids)
+
+
+if __name__ == "__main__":
+    unittest.main()
