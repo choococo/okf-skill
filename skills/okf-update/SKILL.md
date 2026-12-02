@@ -16,7 +16,12 @@ metadata:
 
 # OKF Update — Dedup-First Upsert & Consolidation
 
-Keep the OKF repository clean and accurate during ongoing work without creating duplicate or conflicting fragments.
+Keep the OKF repository clean and accurate during ongoing work without creating duplicate or noisy fragments.
+
+## 0. Signal Filter (Write vs Skip)
+
+- **Write**: User corrections, non-obvious gotchas (env/permissions/dependencies/invariants), changed build/test/deploy commands, architecture decisions, durable user preferences.
+- **Skip**: Routine feature CRUD, obvious typos, one-off temporary edits — do **not** pollute the OKF repo with noise.
 
 ## 1. Classify the Write
 

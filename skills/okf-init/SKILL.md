@@ -43,3 +43,7 @@ python3 "<abs-skills-root>/okf/scripts/okf_check.py" lint <target_dir>
 ```
 
 Confirm 0 errors and 0 warnings before reporting completion.
+
+## 5. Wire Auto-Collaboration Rule (`AGENTS.md` / `CLAUDE.md`, Optional)
+
+Check whether the project root has `AGENTS.md` or `CLAUDE.md`. If neither contains an `OKF Knowledge Base Protocol` section, offer to append the concise snippet from `<abs-skills-root>/okf/assets/templates/agents-rule.md.tpl` (replacing `{{okf_root}}` with `<target_dir>`) so future sessions automatically read `<target_dir>/index.md` first and capture durable findings without noise. Never overwrite existing rules.

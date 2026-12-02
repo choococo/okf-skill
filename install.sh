@@ -25,6 +25,7 @@ Options:
   --project-dir <dir>   Project root when --scope project (default: cwd)
   --mode <mode>         Install method: symlink (default) or copy
   --uninstall           Remove installed okf-* skills from target(s)
+  --print-rule          Print the AGENTS.md / CLAUDE.md auto-collaboration rule snippet and exit
   --dry-run             Print actions without modifying the filesystem
   -h, --help            Show this help message
 
@@ -43,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --project-dir) PROJECT_DIR="${2:-}"; shift 2 ;;
     --mode)        MODE="${2:-}"; shift 2 ;;
     --uninstall)   UNINSTALL=1; shift ;;
+    --print-rule)  cat "${SKILLS_SRC}/okf/assets/templates/agents-rule.md.tpl"; exit 0 ;;
     --dry-run)     DRY_RUN=1; shift ;;
     -h|--help)     usage; exit 0 ;;
     *)             echo "Unknown option: $1" >&2; usage; exit 2 ;;
