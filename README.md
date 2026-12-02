@@ -1,5 +1,7 @@
 # okf-skill
 
+**English** | [中文](./README.zh-CN.md)
+
 > **Zero-dependency Agent Skills for Open Knowledge Format (OKF)** — deterministic `index.md` navigation, explicit `[[wiki-links]]`, graded agent memory, offline health linting, and 2D/3D knowledge graph export.
 
 Works out of the box with **Claude Code**, **Codex**, **Antigravity**, **WorkBuddy**, **CodeBuddy**, and **ZCode** via the open [Agent Skills (`agentskills.io`)](https://agentskills.io) standard and slash commands.

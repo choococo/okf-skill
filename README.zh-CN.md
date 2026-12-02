@@ -1,0 +1,108 @@
+# okf-skill
+
+[English](./README.md) | **中文**
+
+> **零依赖的 OKF（Open Knowledge Format）Agent Skills 集合** —— 提供确定性的 `index.md` 递进导航、显式 `[[双链]]` 展开、分级记忆写入、离线健康巡检以及 2D/3D 知识图谱导出。
+
+完全遵循开放的 [Agent Skills (`agentskills.io`)](https://agentskills.io) 标准，支持通过 `/斜杠命令` 在 **Claude Code、Codex、Antigravity、WorkBuddy、CodeBuddy、ZCode** 中开箱即用。
+
+---
+
+## 内置斜杠命令（Slash Commands）
+
+| 命令 | Skill 目录 | 核心用途 |
+| :--- | :--- | :--- |
+| **`/okf`** | `skills/okf` | 核心 OKF 导航协议（`index.md` → 概念文件 → 1–2 跳 `[[双链]]`）与分级写入规范 |
+| **`/okf-init`** | `skills/okf-init` | 5 分钟最小骨架初始化（支持 `project` / `memory` / `company` 三套预设，不搞全量暴力转换） |
+| **`/okf-update`** | `skills/okf-update` | 查重优先的增量概念更新、`journals/` 情景日志记录，以及日志到概念的记忆蒸馏（GC） |
+| **`/okf-lint`** | `skills/okf-lint` | 知识库健康巡检（缺失 `type`、死链、短名歧义、孤岛文件、超 200 行、过期时间戳） |
+| **`/okf-graph`** | `skills/okf-graph` | 导出 2D/3D 前端标准 Graph JSON（ECharts / D3 / `3d-force-graph`）、Mermaid 预览与 N 跳影响范围分析 |
+
+---
+
+## 快速安装
+
+### 方式一：`npx skills`（推上 GitHub 后最推荐）
+
+```bash
+# 全局安装全部 OKF Skills
+npx skills add <your-github-user>/okf-skill --global
+
+# 按指定 Agent 安装（例如 Claude Code 或 Codex）
+npx skills add <your-github-user>/okf-skill --agent claude-code
+npx skills add <your-github-user>/okf-skill --agent codex
+```
+
+### 方式二：使用自带多平台安装脚本（`install.sh`）
+
+```bash
+git clone https://github.com/<your-github-user>/okf-skill.git
+cd okf-skill
+
+# 一键软链安装到本机全部主流 Agent（推荐）
+./install.sh --target all --scope global
+
+# 或者只安装到指定平台
+./install.sh --target claude --scope global
+./install.sh --target codex --scope global
+./install.sh --target antigravity --scope global
+./install.sh --target workbuddy --scope global
+./install.sh --target codebuddy --scope global
+./install.sh --target zcode --scope global
+
+# 项目级安装（可随项目 Git 仓库共享给团队成员）
+./install.sh --target claude --scope project --project-dir /path/to/your/project --mode copy
+
+# 卸载
+./install.sh --target all --scope global --uninstall
+```
+
+### 各主流平台 Skills 目录对照
+
+| 平台 | 全局目录 | 项目级目录 |
+| :--- | :--- | :--- |
+| **跨 Agent 通用标准 / Antigravity** | `~/.agents/skills/` | `.agents/skills/` |
+| **Claude Code** | `~/.claude/skills/` | `.claude/skills/` |
+| **Codex** | `~/.agents/skills/` 或 `~/.codex/skills/` | `.agents/skills/` |
+| **WorkBuddy** | `~/.workbuddy/skills/` | `.workbuddy/skills/` |
+| **CodeBuddy** | `~/.codebuddy/skills/` | `.codebuddy/skills/` |
+| **ZCode** | `~/.agents/skills/` 或 `~/.zcode/skills/` | `.agents/skills/` |
+
+---
+
+## 零依赖离线检查与图谱脚本（`okf_check.py`）
+
+当本机安装了 **`okf-sdk`**（`okf` CLI）时，所有 Skill 会自动优先调用 `okf` CLI；未安装时则自动降级使用内置的纯 Python 3 标准库脚本 `skills/okf/scripts/okf_check.py`（无需安装任何第三方依赖）：
+
+```bash
+# 1. 巡检 OKF 仓库健康度（支持 --json 接入 CI）
+python3 skills/okf/scripts/okf_check.py lint ./agent_brain --stale-days 90
+
+# 2. 导出 2D/3D 前端标准 Graph JSON（兼容 ECharts / D3 / 3d-force-graph / Three.js）
+python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format json -o graph.json
+
+# 3. 导出 Mermaid 流程图用于文档或聊天快速预览
+python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format mermaid
+
+# 4. N 跳反向链接影响范围分析（修改表结构/指标/接口前查下游依赖）
+python3 skills/okf/scripts/okf_check.py impact ./agent_brain analytics/tables/customers --hops 2
+```
+
+---
+
+## 运行测试
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## OKF 开源生态规划
+
+- **`okf-skill`**（本仓库）—— 零依赖、跨平台的 Agent Skills 与 `/斜杠命令`
+- **`okf-sdk`** —— Python 核心 SDK & CLI（`uv` + `pydantic-settings` + `loguru` + `anydoc`），提供多格式文档导入、静态巡检与 2D/3D 图谱引擎
+- **`okf-memory`** —— 面向多 Agent（WorkBuddy / Codex / Hermes-Agent / Octop 等）的 Memory & Context 优化中间件与 MCP Server
+- **`okf-dsh`** / **`okf-graph`** —— DSH 插件与 2D/3D 交互式图谱前端组件
+
+## 开源协议
+
+MIT

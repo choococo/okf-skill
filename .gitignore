@@ -1,7 +1,36 @@
+# Python
 __pycache__/
 *.py[cod]
-.DS_Store
+*$py.class
+*.egg-info/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
 .venv/
+venv/
 dist/
 build/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Temporary & generated artifacts
+*.log
+*.tmp
+graph.json
