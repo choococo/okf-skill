@@ -26,17 +26,17 @@ Works out of the box with **Claude Code**, **Codex**, **Antigravity**, **WorkBud
 
 ```bash
 # Install all OKF skills globally
-npx skills add <your-github-user>/okf-skill --global
+npx skills add choococo/okf-skill --global
 
 # Install for a specific agent (e.g. Claude Code or Codex)
-npx skills add <your-github-user>/okf-skill --agent claude-code
-npx skills add <your-github-user>/okf-skill --agent codex
+npx skills add choococo/okf-skill --agent claude-code
+npx skills add choococo/okf-skill --agent codex
 ```
 
 ### Option 2: Bundled Multi-Platform Installer (`install.sh`)
 
 ```bash
-git clone https://github.com/<your-github-user>/okf-skill.git
+git clone https://github.com/choococo/okf-skill.git
 cd okf-skill
 
 # Install into all supported agents globally (symlink)

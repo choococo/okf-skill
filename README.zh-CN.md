@@ -26,17 +26,17 @@
 
 ```bash
 # 全局安装全部 OKF Skills
-npx skills add <your-github-user>/okf-skill --global
+npx skills add choococo/okf-skill --global
 
 # 按指定 Agent 安装（例如 Claude Code 或 Codex）
-npx skills add <your-github-user>/okf-skill --agent claude-code
-npx skills add <your-github-user>/okf-skill --agent codex
+npx skills add choococo/okf-skill --agent claude-code
+npx skills add choococo/okf-skill --agent codex
 ```
 
 ### 方式二：使用自带多平台安装脚本（`install.sh`）
 
 ```bash
-git clone https://github.com/<your-github-user>/okf-skill.git
+git clone https://github.com/choococo/okf-skill.git
 cd okf-skill
 
 # 一键软链安装到本机全部主流 Agent（推荐）
