@@ -291,6 +291,58 @@ Missing type and causes ambiguous [[customers]] + broken [[does/not/exist]].
             self.assertTrue(clipped["truncated"])
             self.assertLessEqual(clipped["total_lines"], 10)
 
+    def test_search_aliases_code_tokens_cjk_and_for_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_valid_repo(root)
+            self._write(
+                root,
+                "auth_jwt.md",
+                """
+---
+type: architecture
+id: auth_jwt
+title: JWT 认证规范
+aliases: [令牌校验, JWTAuth]
+code_refs: [src/auth/*.py]
+updated_at: 2026-12-04
+---
+
+# JWT 认证规范
+
+使用 TokenValidator 处理 user_session_token 刷新。
+""",
+            )
+
+            # 1. Obsidian alias (Chinese)
+            p1 = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "search", str(root), "令牌校验", "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(p1.stdout)[0]["id"], "auth_jwt")
+
+            # 2. CamelCase / snake_case sub-token
+            p2 = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "search", str(root), "validator session", "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(p2.stdout)[0]["id"], "auth_jwt")
+
+            # 3. --for-path glob match
+            p3 = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "search", str(root), "--for-path", "src/auth/jwt.py", "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            hits3 = json.loads(p3.stdout)
+            self.assertEqual(hits3[0]["id"], "auth_jwt")
+            self.assertIn("code_ref", hits3[0]["snippet"])
+
 
 if __name__ == "__main__":
     unittest.main()

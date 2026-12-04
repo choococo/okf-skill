@@ -5,6 +5,8 @@ title: {{title}}
 owner: {{owner}}
 updated_at: {{date}}
 tags: [{{tags}}]
+aliases: [{{aliases}}]
+code_refs: [{{code_refs}}]
 citations:
   - source: "{{citation}}"
 ---

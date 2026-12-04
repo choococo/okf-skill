@@ -9,10 +9,10 @@ argument-hint: "[query | context | search | init | update | lint | graph] [path]
 license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
-  Zero required dependencies; prefers `okf` CLI (okf-sdk) when installed and
+  Zero required dependencies; prefers `okf` / `okf-memory` CLI when installed and
   falls back to bundled Python 3 stdlib script `scripts/okf_check.py`.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   author: "okf-ecosystem"
 ---
 
@@ -24,30 +24,38 @@ Navigate an OKF repository deterministically in 1–2 tool turns instead of burn
 
 - **OKF root**: Look for a directory containing `index.md` with `type: index` frontmatter (`company_brain/`, `agent_brain/`, `brain/`, `memory/`, `docs/brain/`, or the path passed by the user). If none exists and the user wants one, invoke `/okf-init`.
 - **Tool resolution (never assume `cwd` is the skill folder)**:
-  1. If `okf` CLI (`okf-sdk`) is on `PATH`, prefer `okf`.
+  1. If `okf-memory` or `okf` CLI (from `okf-memory`) is on `PATH`, prefer them (supports BM25F, `--for-path`, `--drift-git`, `--scorecard`, and `changes`).
   2. Otherwise resolve `<okf-script>` as the **absolute path** to `scripts/okf_check.py` inside this skill's own directory (the folder containing this `SKILL.md`).
 
 ## 2. Fast Deterministic Retrieval Protocol (Read Path)
 
-1. **One-turn context bundle (fastest for coding tasks)**: When you know the entry node (e.g. `index`, `architecture`, or a metric/table ID), pull the node + 1-hop `[[wiki-links]]` in **one single turn**:
+1. **Before editing a source file (`--for-path`)**: Check whether any OKF concept binds rules to that file via `code_refs`:
+   ```bash
+   okf-memory recall --for-path <path/to/file> --hops 1
+   # Fallback (zero-dep):
+   python3 "<abs-path-to-okf-skill>/scripts/okf_check.py" search <okf_root> --for-path <path/to/file>
+   ```
+2. **One-turn context bundle (fastest when entry node is known)**: Pull the node + 1-hop `[[wiki-links]]` in **one single turn**:
    ```bash
    python3 "<abs-path-to-okf-skill>/scripts/okf_check.py" context <okf_root> <node_id> --hops 1 --max-lines 300
    ```
-2. **Fast jump on large repos (>= 50 files)**: Search `id`, `title`, `tags`, and body first, then bundle context for the top hit:
+3. **Fast BM25F / keyword jump (supports EN, CJK 2-gram, `aliases`, and `code_refs`)**:
    ```bash
    python3 "<abs-path-to-okf-skill>/scripts/okf_check.py" search <okf_root> "<keywords>"
    ```
-3. **Cite provenance**: Reference exact concept paths, `updated_at`, and `citations` when answering.
+4. **Recent knowledge changes**: Use `okf-memory changes --since 7d` to inspect recently added or updated concepts.
+5. **Cite provenance**: Reference exact concept paths, `updated_at`, and `citations` when answering.
 
 ## 3. Graded Write Protocol (Write Path)
 
 - **Episodic / temporary notes** (debugging trails, session logs) → append to `journals/YYYY-MM.md`.
 - **Raw imported documents** (PDF/DOCX/etc.) → isolate under `sources/` (`type: source`) with assets in `assets/<doc_slug>/`.
-- **Durable SSOT concepts** (metrics, schemas, architecture, gotchas, user preferences):
+- **Durable SSOT concepts** (metrics, schemas, architecture, gotchas, playbooks, user preferences):
   1. Search existing files first — **update in place** rather than creating duplicates.
-  2. Include YAML frontmatter with required `type` plus `id`, `title`, `updated_at` (`YYYY-MM-DD`).
-  3. Keep concepts under **200 lines** (`index.md` under **100 lines**); split and cross-link via `[[path]]`.
-  4. Register every new file in its nearest ancestor `index.md` (no orphans).
+  2. **Respect write protection**: Never silently overwrite files marked `protected: true` or `trust: verified`; append the proposed update to `journals/YYYY-MM.md` and ask for human confirmation.
+  3. Include YAML frontmatter with required `type` plus `id`, `title`, `updated_at` (`YYYY-MM-DD`), plus optional `aliases` (Obsidian-compatible synonyms) and `code_refs` (bound source paths/globs).
+  4. Keep concepts under **200 lines** (`index.md` under **100 lines**; `profile/preferences.md` compact under **60 lines**); split and cross-link via `[[path]]`.
+  5. Register every new file in its nearest ancestor `index.md` (no orphans).
 
 ## 4. Companion Slash Commands
 

@@ -71,7 +71,7 @@ cd okf-skill
 
 ## Zero-Dependency Offline Tool (`okf_check.py`)
 
-Every skill automatically prefers `okf` CLI when **`okf-sdk`** is installed, and seamlessly falls back to the bundled Python 3 stdlib script `skills/okf/scripts/okf_check.py` (no `pip install` needed):
+Every skill automatically prefers `okf` / `okf-memory` CLI when **`okf-memory`** is installed, and seamlessly falls back to the bundled Python 3 stdlib script `skills/okf/scripts/okf_check.py` (no `pip install` needed):
 
 ```bash
 # 1. Bootstrap a minimal OKF skeleton (presets: project | memory | company)
@@ -80,8 +80,9 @@ python3 skills/okf/scripts/okf_check.py init ./agent_brain --preset memory
 # 2. One-turn context bundle: load entry node + 1-hop [[wiki-links]] within line budget
 python3 skills/okf/scripts/okf_check.py context ./agent_brain index --hops 1 --max-lines 300
 
-# 3. Fast keyword search across id, title, tags, and body
+# 3. Fast search across id, title, aliases, code_refs, tags, body (or --for-path)
 python3 skills/okf/scripts/okf_check.py search ./agent_brain "preferences"
+python3 skills/okf/scripts/okf_check.py search ./agent_brain --for-path src/auth/jwt.py
 
 # 4. Audit an OKF repository
 python3 skills/okf/scripts/okf_check.py lint ./agent_brain --stale-days 90
@@ -107,9 +108,9 @@ python3 -m unittest discover -s tests -v
 ## OKF Ecosystem
 
 - **`okf-skill`** (this repo) — Lightweight, zero-dependency Agent Skills & slash commands
-- **`okf-sdk`** — Python SDK & CLI (`uv` + `pydantic-settings` + `loguru` + `anydoc`) for document ingestion, linting, and graph engine
-- **`okf-memory`** — Multi-agent Memory & Context middleware + MCP Server
-- **`okf-dsh`** / **`okf-graph`** — Platform plugins and 2D/3D interactive graph UI
+- **`okf-memory`** — Self-contained OKF core engine & multi-agent Memory middleware (`okf` / `okf-memory` CLI, BM25F, `code_refs`, MCP Server, `anydoc` ingest)
+- **`okf-graph`** — Pure-frontend 2D/3D interactive knowledge graph workbench (Vue 3 + TypeScript + Three.js)
+- **`okf-harness`** — Hybrid knowledge & context orchestration engine (combining OKF, PageIndex, RAG, and multimodal workflows)
 
 ## References
 

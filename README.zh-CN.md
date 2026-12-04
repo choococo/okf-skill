@@ -74,7 +74,7 @@ cd okf-skill
 
 ## 零依赖离线检查与图谱脚本（`okf_check.py`）
 
-当本机安装了 **`okf-sdk`**（`okf` CLI）时，所有 Skill 会自动优先调用 `okf` CLI；未安装时则自动降级使用内置的纯 Python 3 标准库脚本 `skills/okf/scripts/okf_check.py`（无需安装任何第三方依赖）：
+当本机安装了 **`okf-memory`**（`okf` / `okf-memory` CLI）时，所有 Skill 会自动优先调用；未安装时则自动降级使用内置的纯 Python 3 标准库脚本 `skills/okf/scripts/okf_check.py`（无需安装任何第三方依赖）：
 
 ```bash
 # 1. 10ms 一键初始化最小 OKF 骨架（预设：project | memory | company）
@@ -83,8 +83,9 @@ python3 skills/okf/scripts/okf_check.py init ./agent_brain --preset memory
 # 2. 单轮打包加载目标节点 + 1 跳 [[双链]] 依赖（编程 Agent 提速核心命令）
 python3 skills/okf/scripts/okf_check.py context ./agent_brain index --hops 1 --max-lines 300
 
-# 3. 毫秒级本地关键词检索（按 id / title / tags / 正文打分排序）
+# 3. 毫秒级本地检索（支持 id / title / aliases / code_refs / tags / 正文，以及 --for-path）
 python3 skills/okf/scripts/okf_check.py search ./agent_brain "preferences"
+python3 skills/okf/scripts/okf_check.py search ./agent_brain --for-path src/auth/jwt.py
 
 # 4. 巡检 OKF 仓库健康度（支持 --json 接入 CI）
 python3 skills/okf/scripts/okf_check.py lint ./agent_brain --stale-days 90
@@ -107,12 +108,12 @@ python3 skills/okf/scripts/okf_check.py impact ./agent_brain analytics/tables/cu
 python3 -m unittest discover -s tests -v
 ```
 
-## OKF 开源生态规划
+## OKF 开源生态
 
 - **`okf-skill`**（本仓库）—— 零依赖、跨平台的 Agent Skills 与 `/斜杠命令`
-- **`okf-sdk`** —— Python 核心 SDK & CLI（`uv` + `pydantic-settings` + `loguru` + `anydoc`），提供多格式文档导入、静态巡检与 2D/3D 图谱引擎
-- **`okf-memory`** —— 面向多 Agent（WorkBuddy / Codex / Hermes-Agent / Octop 等）的 Memory & Context 优化中间件与 MCP Server
-- **`okf-dsh`** / **`okf-graph`** —— DSH 插件与 2D/3D 交互式图谱前端组件
+- **`okf-memory`** —— 自包含 OKF 核心引擎与多 Agent 记忆中间件（`okf` / `okf-memory` CLI、内存 BM25F、`code_refs`、MCP Server、`anydoc` 文档摄入）
+- **`okf-graph`** —— 纯前端 2D/3D 交互式知识图谱工作台（Vue 3 + TypeScript + Three.js）
+- **`okf-harness`** —— 混合知识与上下文编排引擎（组装 OKF、PageIndex、RAG 与多模态检索）
 
 ## 参考链接
 

@@ -1,4 +1,4 @@
-# OKF v0.1 Specification (Skill Reference)
+# OKF v0.3 Specification (Skill Reference)
 
 Open Knowledge Format (OKF) organizes deterministic, single-source-of-truth (SSOT) knowledge as plain-text Markdown + YAML Frontmatter + explicit `[[wiki-links]]`, versioned in Git.
 
@@ -30,6 +30,11 @@ Open Knowledge Format (OKF) organizes deterministic, single-source-of-truth (SSO
   - `owner`: responsible person or team
   - `updated_at`: ISO date `YYYY-MM-DD`
   - `tags`: list of short keywords
+  - `aliases`: optional list of Obsidian-compatible synonyms/abbreviations (e.g. `[WAU, 周活]`)
+  - `code_refs`: optional list of bound source paths or globs (e.g. `["src/auth/*.py"]`) for `--for-path` & `--drift-git`
+  - `trust`: optional provenance tier (`verified` | `generated`); `verified` concepts require explicit human `--force` to overwrite
+  - `protected`: optional boolean (`true` blocks automated overwrites and routes proposals into `journals/`)
+  - `stale_after`: optional per-file staleness override (e.g. `30d`, `90d`)
   - `citations`: list of source files, URLs, or `[[sources/...]]` references
 
 ## 3. Explicit Link Rules (`[[wiki-links]]`)
@@ -41,7 +46,8 @@ Open Knowledge Format (OKF) organizes deterministic, single-source-of-truth (SSO
 
 ## 4. Hygiene Constraints
 
-- **Atomic length**: keep concept files under `200` lines (`index.md` under `100` lines). Split large files into sub-concepts and connect via `[[links]]`.
+- **Atomic length**: keep concept files under `200` lines (`index.md` under `100` lines; `profile/preferences.md` under `60` lines). Split large files into sub-concepts and connect via `[[links]]`.
+- **Write protection**: never silently overwrite concepts with `protected: true` or `trust: verified`; deflect automated proposals into `journals/YYYY-MM.md`.
 - **No orphans**: every formal concept file must be linked from an `index.md` or another concept file.
 - **Graded writes**:
   - Temporary session notes / troubleshooting logs → append to `journals/YYYY-MM.md`.

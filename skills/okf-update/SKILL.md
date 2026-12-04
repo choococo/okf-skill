@@ -10,7 +10,7 @@ license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   author: "okf-ecosystem"
 ---
 
@@ -29,16 +29,21 @@ Keep the OKF repository clean and accurate during ongoing work without creating 
   - Append a dated bullet entry to `journals/YYYY-MM.md`. Do not modify curated concept directories yet.
 - **Tier B — Durable SSOT Concept (default for confirmed rules, schemas, preferences, gotchas, ADRs)**:
   - Proceed to Step 2 (Dedup-First Upsert).
+  - **Procedural workflows**: When a multi-step debugging, build, or deployment workflow succeeds repeatedly, distill it into `playbooks/` (`type: playbook`) rather than burying it in prose.
+  - **Personal profile compactness**: Keep `profile/preferences.md` concise and high-signal (recommended `<= 60` lines); merge or prune superseded lines instead of appending indefinitely.
 - **Tier C — Memory Consolidation (`--consolidate`)**:
   - Read `journals/YYYY-MM.md`, extract durable patterns/rules confirmed as permanent, upsert them into formal concept files (Step 2), and mark consolidated journal lines with `[consolidated → [[target_path]]]`.
 
 ## 2. Dedup-First Upsert Procedure
 
 1. **Search before writing** (use `okf search` or `"<abs-skills-root>/okf/scripts/okf_check.py" search <root> "<topic>"`):
-   - If a matching concept exists → **update it in place** (merge new facts, remove contradicted stale lines).
+   - If a matching concept exists → **check write protection first**:
+     - If `protected: true` or `trust: verified` in frontmatter, **do not silently overwrite**; record the proposed change in `journals/YYYY-MM.md` and ask the user before forcing an update (`--force`).
+     - Otherwise **update in place** (merge new facts, remove contradicted stale lines).
    - Only create a new file if no existing concept covers the topic.
 2. **Enforce frontmatter & size**:
    - Ensure `type` is present and update `updated_at` to today (`YYYY-MM-DD`).
+   - Add `aliases` for common bilingual abbreviations/synonyms (e.g. `aliases: [WAU, 周活]`) and `code_refs` when the rule governs specific source files or globs (e.g. `code_refs: ["src/auth/*.py"]`).
    - Add `citations` pointing to source files, PRs, or `[[sources/...]]`.
    - Keep the file under **200 lines**; split and link via `[[wiki-links]]` if longer.
 3. **Maintain graph & index**:

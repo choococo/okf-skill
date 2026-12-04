@@ -10,7 +10,7 @@ license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   author: "okf-ecosystem"
 ---
 
@@ -20,7 +20,7 @@ Turn explicit OKF `[[wiki-links]]`, directory hierarchy, and citations into stru
 
 ## 1. Export Graph for 2D / 3D Frontends or Mermaid
 
-Prefer `okf graph` if `okf` CLI (`okf-sdk`) is installed; otherwise use the bundled script via its **absolute path** resolved from this `SKILL.md`'s parent directory (`<abs-skills-root>/okf/scripts/okf_check.py`):
+Prefer `okf graph` if `okf` CLI (from `okf-memory`) is installed; otherwise use the bundled script via its **absolute path** resolved from this `SKILL.md`'s parent directory (`<abs-skills-root>/okf/scripts/okf_check.py`):
 
 ```bash
 # Standard 2D/3D Graph JSON (curated concepts only by default)

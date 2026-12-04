@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Zero-dependency OKF v0.2 offline toolkit for AI coding agents.
+"""Zero-dependency OKF v0.3 offline toolkit for AI coding agents.
 
 Uses only Python 3 standard library so `okf-skill` works immediately on any machine
-even before `okf-sdk` (`okf` CLI) is installed.
+even before `okf-memory` (`okf` / `okf-memory` CLI) is installed.
 
 Subcommands:
     init    <root> [--preset project|memory|company] [--overwrite]
-    search  <root> <query> [--limit 10] [--json]
+    search  <root> [query] [--for-path FILE] [--limit 10] [--json]
     context <root> <node_id> [--hops 1] [--max-lines 300] [--json]
     lint    <root> [--stale-days 90] [--max-lines 200] [--json]
     graph   <root> [--format json|mermaid] [--output FILE] [--include-sources] [--include-journals]
@@ -16,6 +16,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import re
 import sys
@@ -28,6 +29,8 @@ WIKI_LINK_RE = re.compile(r"\[\[([^\[\]\n]+)\]\]")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 ISO_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+_TOKEN_CHUNK_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+")
+_CAMEL_SPLIT_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|\d+")
 
 EXCLUDED_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "assets"}
 
@@ -320,15 +323,63 @@ def cmd_init(args: argparse.Namespace) -> int:
 # ---- Subcommand: search ----
 
 
+def _tokenize_search(text: str) -> list[str]:
+    """Tokenize bilingual & code text into lowercase words, CamelCase/snake_case sub-tokens, and CJK 2-grams."""
+    if not text:
+        return []
+    out: list[str] = []
+    for chunk in _TOKEN_CHUNK_RE.findall(text):
+        if "\u4e00" <= chunk[0] <= "\u9fff":
+            if len(chunk) == 1:
+                out.append(chunk)
+            else:
+                out.extend(chunk[i : i + 2] for i in range(len(chunk) - 1))
+            continue
+        low = chunk.lower()
+        out.append(low)
+        parts: list[str] = []
+        for seg in chunk.split("_"):
+            if not seg:
+                continue
+            camel = _CAMEL_SPLIT_RE.findall(seg)
+            parts.extend(p.lower() for p in camel) if len(camel) > 1 else parts.append(seg.lower())
+        if len(parts) > 1:
+            out.extend(p for p in parts if p and p != low)
+    return list(dict.fromkeys(out))
+
+
+def _match_code_ref(file_path: str, ref_pattern: str) -> int:
+    norm_f = file_path.replace("\\", "/").strip().lstrip("./").lstrip("/")
+    norm_r = ref_pattern.replace("\\", "/").strip().lstrip("./").lstrip("/")
+    if not norm_f or not norm_r:
+        return 0
+    if norm_f == norm_r:
+        return 100
+    dir_ref = norm_r.rstrip("/")
+    if dir_ref and norm_f.startswith(f"{dir_ref}/"):
+        return 75
+    if any(ch in norm_r for ch in ("*", "?", "[")):
+        if fnmatch.fnmatch(norm_f, norm_r):
+            return 85
+        if "/**/" in norm_r and fnmatch.fnmatch(norm_f, norm_r.replace("/**/", "/")):
+            return 85
+    return 0
+
+
 def cmd_search(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     if not root.exists():
         print(f"Error: directory not found: {root}", file=sys.stderr)
         return 2
 
-    tokens = [t.lower() for t in args.query.split() if t.strip()]
-    if not tokens:
-        return 0
+    query = (args.query or "").strip()
+    for_path = (args.for_path or "").strip()
+    if not query and not for_path:
+        print("Error: provide a search query or `--for-path <file>`.", file=sys.stderr)
+        return 2
+
+    q_tokens = _tokenize_search(query)
+    raw_tokens = [t.lower() for t in query.split() if t.strip()]
 
     state = build_repo_state(root)
     hits: list[dict[str, Any]] = []
@@ -337,26 +388,52 @@ def cmd_search(args: argparse.Namespace) -> int:
         title = str(fm.get("title") or Path(nid).name)
         doc_type = str(fm.get("type") or "unknown")
         tags = fm.get("tags") if isinstance(fm.get("tags"), list) else []
-        tags_str = " ".join(str(t) for t in tags).lower()
-        body_low = info["body"].lower()
+        aliases = fm.get("aliases") if isinstance(fm.get("aliases"), list) else []
+        code_refs = fm.get("code_refs") if isinstance(fm.get("code_refs"), list) else []
 
         score = 0
-        for tok in tokens:
-            if tok in nid.lower():
-                score += 5
-            if tok in title.lower():
-                score += 4
-            if tok in tags_str:
-                score += 3
-            if tok in body_low:
-                score += 1
+        matched_ref = ""
+        if for_path and code_refs:
+            for ref in code_refs:
+                sc = _match_code_ref(for_path, str(ref))
+                if sc > score:
+                    score = sc
+                    matched_ref = str(ref)
+
+        if q_tokens or raw_tokens:
+            id_toks = set(_tokenize_search(nid.replace("/", " ").replace("-", " ")))
+            title_toks = set(_tokenize_search(title))
+            alias_toks = set(_tokenize_search(" ".join(str(a) for a in aliases)))
+            ref_toks = set(_tokenize_search(" ".join(str(r).replace("/", " ") for r in code_refs)))
+            tag_toks = set(_tokenize_search(" ".join(str(t) for t in tags)))
+            body_toks = set(_tokenize_search(info["body"]))
+            body_low = info["body"].lower()
+            for tok in q_tokens:
+                if tok in id_toks:
+                    score += 6
+                if tok in title_toks:
+                    score += 5
+                if tok in alias_toks:
+                    score += 5
+                if tok in ref_toks:
+                    score += 4
+                if tok in tag_toks:
+                    score += 3
+                if tok in body_toks:
+                    score += 1
+            for raw in raw_tokens:
+                if raw in body_low:
+                    score += 1
 
         if score > 0:
-            snippet = ""
-            for line in info["body"].splitlines():
-                if any(tok in line.lower() for tok in tokens):
-                    snippet = line.strip()[:140]
-                    break
+            snippet = f"code_ref: {matched_ref}" if matched_ref else ""
+            if not snippet:
+                needles = raw_tokens + q_tokens
+                for line in info["body"].splitlines():
+                    low = line.lower()
+                    if any(tok in low for tok in needles):
+                        snippet = line.strip()[:140]
+                        break
             hits.append({
                 "id": nid,
                 "path": info["path"],
@@ -372,8 +449,9 @@ def cmd_search(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(hits, ensure_ascii=False, indent=2))
     else:
+        label = query or f"--for-path {for_path}"
         if not hits:
-            print(f"No matches for `{args.query}` in {root}")
+            print(f"No matches for `{label}` in {root}")
         for h in hits:
             print(f"[{h['score']}] {h['id']} ({h['type']}) — {h['title']}")
             if h["snippet"]:
@@ -780,7 +858,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="okf_check.py", description="OKF v0.2 offline toolkit for AI agents")
+    parser = argparse.ArgumentParser(prog="okf_check.py", description="OKF v0.3 offline toolkit for AI agents")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Bootstrap a minimal OKF repository skeleton")
@@ -789,9 +867,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--overwrite", action="store_true", help="Overwrite existing files")
     p_init.set_defaults(func=cmd_init)
 
-    p_search = sub.add_parser("search", help="Fast local keyword search across OKF id/title/tags/body")
+    p_search = sub.add_parser(
+        "search", help="Fast local search across id/title/aliases/code_refs/tags/body or --for-path"
+    )
     p_search.add_argument("root", help="Path to OKF repository root")
-    p_search.add_argument("query", help="Search keywords")
+    p_search.add_argument("query", nargs="?", default="", help="Search keywords (optional with --for-path)")
+    p_search.add_argument("--for-path", help="Match concepts governing a source file via code_refs")
     p_search.add_argument("--limit", type=int, default=10, help="Max results (default: 10)")
     p_search.add_argument("--json", action="store_true", help="Output JSON results")
     p_search.set_defaults(func=cmd_search)
