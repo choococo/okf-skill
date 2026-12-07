@@ -32,7 +32,7 @@
 
 ### 方式一：`npx skills`（推荐，需 Node >= 20）
 
-> 需要 **Node.js >= 20**（若本机为 Node 18 或希望零 Node 依赖，直接使用方式二 `./install.sh`）。
+> 需要 **Node.js >= 20**（若本机为 Node 18 或希望零 Node 依赖，直接使用方式三 `./install.sh`）。
 
 ```bash
 # 全局安装全部 OKF Skills
@@ -43,7 +43,14 @@ npx skills add choococo/okf-skill --agent claude-code
 npx skills add choococo/okf-skill --agent codex
 ```
 
-### 方式二：使用自带多平台安装脚本（`install.sh`）
+### 方式二：Claude Code 插件市场一键安装
+
+```bash
+/plugin marketplace add choococo/okf-skill
+/plugin install okf-skill@okf-skill
+```
+
+### 方式三：使用自带多平台安装脚本（`install.sh`）
 
 ```bash
 git clone https://github.com/choococo/okf-skill.git
@@ -115,7 +122,7 @@ python3 skills/okf/scripts/okf_check.py schema --json
 
 ## 多宿主插件清单（Plugin Manifests）
 
-除 `npx skills` 与 `./install.sh` 外，本仓库已内置标准插件清单（`plugin.json`、`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`），支持 Antigravity、Claude Code、Codex 直接识别并加载全部 5 个技能。
+除 `npx skills` 与 `./install.sh` 外，本仓库已内置标准插件与市场清单（`plugin.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`.codex-plugin/plugin.json`），支持 Antigravity、Claude Code、Codex 及第三方 Skill 聚合市场直接发现与安装全部 5 个技能。
 
 ---
 

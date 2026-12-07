@@ -1,0 +1,36 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "okf-skill",
+  "version": "0.4.0",
+  "description": "Zero-dependency Open Knowledge Format (OKF v0.3) Agent Skills with pure-stdlib BM25F search, progressive-disclosure outlines, dual-link validation, security linting, and 2D/3D graph export.",
+  "owner": {
+    "name": "choococo",
+    "url": "https://github.com/choococo"
+  },
+  "plugins": [
+    {
+      "name": "okf-skill",
+      "version": "0.4.0",
+      "description": "Deterministic OKF v0.3 knowledge base & multi-agent memory skills (/okf, /okf-init, /okf-update, /okf-lint, /okf-graph) with zero-dependency BM25F offline toolkit.",
+      "author": {
+        "name": "choococo",
+        "url": "https://github.com/choococo"
+      },
+      "homepage": "https://github.com/choococo/okf-skill",
+      "repository": "https://github.com/choococo/okf-skill",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "okf",
+        "agent-skills",
+        "claude-skills",
+        "codex-skills",
+        "agent-memory",
+        "knowledge-graph",
+        "bm25f",
+        "wiki-links"
+      ],
+      "source": "./"
+    }
+  ]
+}

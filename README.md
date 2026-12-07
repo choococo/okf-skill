@@ -32,7 +32,7 @@ Works out of the box with **Claude Code**, **Codex**, **Antigravity**, **WorkBud
 
 ### Option 1: `npx skills` (Recommended, requires Node >= 20)
 
-> Requires **Node.js >= 20** (if you are on Node 18 or prefer zero Node dependency, use Option 2 `./install.sh`).
+> Requires **Node.js >= 20** (if you are on Node 18 or prefer zero Node dependency, use Option 3 `./install.sh`).
 
 ```bash
 # Install all OKF skills globally
@@ -43,7 +43,14 @@ npx skills add choococo/okf-skill --agent claude-code
 npx skills add choococo/okf-skill --agent codex
 ```
 
-### Option 2: Bundled Multi-Platform Installer (`install.sh`)
+### Option 2: Claude Code Plugin Marketplace
+
+```bash
+/plugin marketplace add choococo/okf-skill
+/plugin install okf-skill@okf-skill
+```
+
+### Option 3: Bundled Multi-Platform Installer (`install.sh`)
 
 ```bash
 git clone https://github.com/choococo/okf-skill.git
@@ -112,7 +119,7 @@ python3 skills/okf/scripts/okf_check.py schema --json
 
 ## Multi-Host Plugin Manifests
 
-In addition to `npx skills` and `./install.sh`, this repository ships standard zero-config plugin manifests (`plugin.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) so Antigravity, Claude Code, and Codex can discover all 5 skills directly.
+In addition to `npx skills` and `./install.sh`, this repository ships standard zero-config plugin & marketplace manifests (`plugin.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`) so Antigravity, Claude Code, Codex, and community skill directories can discover and install all 5 skills directly.
 
 ---
 
