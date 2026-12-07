@@ -1,22 +1,22 @@
 ---
 name: okf-graph
 description: >
-  Export an OKF knowledge graph for 2D/3D frontend visualization (ECharts, D3,
-  3d-force-graph, Three.js), render a Mermaid preview, or run N-hop impact and
-  backlink analysis on a concept node. Use for 知识图谱, 导出图谱, 影响分析,
-  反向链接, blast radius, or when the user invokes /okf-graph.
+  Export an OKF knowledge graph for 2D/3D frontend visualization (okf-graph
+  Pure HTML5 Canvas 2D/3D, ECharts, D3), render a Mermaid preview, or run N-hop
+  impact and backlink analysis on a concept node. Use for 知识图谱, 导出图谱,
+  影响分析, 反向链接, blast radius, or when the user invokes /okf-graph.
 argument-hint: "[export|impact] [okf_root] [node_id] [--format json|mermaid] [--hops 2]"
 license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   author: "okf-ecosystem"
 ---
 
 # OKF Graph — 2D/3D Export & Impact Analysis
 
-Turn explicit OKF `[[wiki-links]]`, directory hierarchy, and citations into structured graph data or blast-radius reports. See `<abs-skills-root>/okf/references/graph-schema.md` for the exact JSON schema.
+Turn explicit OKF links (`[[wiki-links]]` and relative `[text](path.md)`), directory hierarchy, and citations into structured graph data or blast-radius reports. See `<abs-skills-root>/okf/references/graph-schema.md` for the exact JSON schema.
 
 ## 1. Export Graph for 2D / 3D Frontends or Mermaid
 

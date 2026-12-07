@@ -2,7 +2,7 @@
 
 [English](./README.md) | **中文**
 
-> **零依赖的 OKF（Open Knowledge Format）Agent Skills 集合** —— 提供确定性的 `index.md` 递进导航、显式 `[[双链]]` 展开、分级记忆写入、离线健康巡检以及 2D/3D 知识图谱导出。
+> **零依赖的 OKF v0.3（Open Knowledge Format）Agent Skills 集合** —— 内置纯标准库 BM25F 检索、渐进式 `--outline` 大纲、双链（`[[wiki-links]]` + Markdown）导航、分级记忆写入、`--security` 安全巡检以及 2D/3D 知识图谱导出。
 
 完全遵循开放的 [Agent Skills (`agentskills.io`)](https://agentskills.io) 标准，支持通过 `/斜杠命令` 在 **Claude Code、Codex、Antigravity、WorkBuddy、CodeBuddy、ZCode** 中开箱即用。
 
@@ -12,11 +12,19 @@
 
 | 命令 | Skill 目录 | 核心用途 |
 | :--- | :--- | :--- |
-| **`/okf`** | `skills/okf` | 核心 OKF 导航协议（`index.md` → 概念文件 → 1–2 跳 `[[双链]]`）与分级写入规范 |
+| **`/okf`** | `skills/okf` | 核心 OKF v0.3 导航协议（`index.md` → BM25F / `--outline` → 1–2 跳双链展开）与分级写入规范 |
 | **`/okf-init`** | `skills/okf-init` | 5 分钟最小骨架初始化（支持 `project` / `memory` / `company` 三套预设，不搞全量暴力转换） |
-| **`/okf-update`** | `skills/okf-update` | 查重优先的增量概念更新、`journals/` 情景日志记录，以及日志到概念的记忆蒸馏（GC） |
-| **`/okf-lint`** | `skills/okf-lint` | 知识库健康巡检（缺失 `type`、死链、短名歧义、孤岛文件、超 200 行、过期时间戳） |
-| **`/okf-graph`** | `skills/okf-graph` | 导出 2D/3D 前端标准 Graph JSON（ECharts / D3 / `3d-force-graph`）、Mermaid 预览与 N 跳影响范围分析 |
+| **`/okf-update`** | `skills/okf-update` | 先读后改的查重增量更新、结构化 `playbooks/` 沉淀、`journals/` 情景日志与记忆蒸馏（GC） |
+| **`/okf-lint`** | `skills/okf-lint` | 知识库健康与安全巡检（缺失 `type`、双链死链/歧义、`status`/`superseded_by`、孤岛、过期与 `--security` 防投毒/密钥扫描） |
+| **`/okf-graph`** | `skills/okf-graph` | 导出 2D/3D 前端标准 Graph JSON（`okf-graph` / ECharts / D3）、Mermaid 预览与 N 跳影响范围分析 |
+
+### v0.4.0 核心更新亮点
+
+- **纯标准库 BM25F 离线搜索引擎（`okf_check.py`）**：与 `okf-memory` 对齐的 6 字段加权 BM25F（`id`、`title`、`aliases`、`code_refs`、`tags`、`body`）、倒排索引、中英代码分词，以及 `status: deprecated` 自动降权与 `superseded_by` 指向提示。
+- **渐进式披露（`--outline`）**：`search --outline` 与 `context --outline` 仅输出元信息、标题大纲、首段摘要与出链，避免大文档撑爆上下文窗口。
+- **OKF v0.3 协议互通**：全面支持 `[[wiki-links]]` 与标准相对 Markdown 链接 `[text](path.md)` 双链解析，新增 `status`（`draft|stable|deprecated`）、`superseded_by`、`trust` 及单文件 `stale_after` 生命周期校验。
+- **知识库安全卫生巡检（`lint --security`）**：静态检测硬编码 API Key / 私钥泄露（自动跳过占位符示例）、Prompt Injection / 凭据外泄指令，以及高危远程管道脚本（`curl|wget ... | sh`）。
+- **Agent 友好契约与多宿主清单**：新增 `schema --json` 能力自发现与结构化 `--json` 错误信封、先读后改护栏与 `playbooks/` 模板（`playbook.md.tpl`），并内置 `plugin.json` / `.claude-plugin/plugin.json` / `.codex-plugin/plugin.json`。
 
 ---
 
@@ -80,17 +88,17 @@ cd okf-skill
 # 1. 10ms 一键初始化最小 OKF 骨架（预设：project | memory | company）
 python3 skills/okf/scripts/okf_check.py init ./agent_brain --preset memory
 
-# 2. 单轮打包加载目标节点 + 1 跳 [[双链]] 依赖（编程 Agent 提速核心命令）
-python3 skills/okf/scripts/okf_check.py context ./agent_brain index --hops 1 --max-lines 300
+# 2. 单轮打包加载目标节点 + 1 跳双链依赖（加 --outline 输出精简大纲省 Token）
+python3 skills/okf/scripts/okf_check.py context ./agent_brain index --hops 1 --max-lines 300 --outline
 
-# 3. 毫秒级本地检索（支持 id / title / aliases / code_refs / tags / 正文，以及 --for-path）
-python3 skills/okf/scripts/okf_check.py search ./agent_brain "preferences"
+# 3. 纯标准库 BM25F 本地检索（支持 id/title/aliases/code_refs/tags/正文、deprecated 降权与 --for-path）
+python3 skills/okf/scripts/okf_check.py search ./agent_brain "preferences" --outline
 python3 skills/okf/scripts/okf_check.py search ./agent_brain --for-path src/auth/jwt.py
 
-# 4. 巡检 OKF 仓库健康度（支持 --json 接入 CI）
-python3 skills/okf/scripts/okf_check.py lint ./agent_brain --stale-days 90
+# 4. 巡检 OKF 仓库健康度与安全卫生（v0.3 生命周期 + 双链 + 可选 --security 扫描）
+python3 skills/okf/scripts/okf_check.py lint ./agent_brain --stale-days 90 --security
 
-# 5. 导出 2D/3D 前端标准 Graph JSON（兼容 ECharts / D3 / 3d-force-graph / Three.js）
+# 5. 导出 2D/3D 前端标准 Graph JSON（兼容 okf-graph / ECharts / D3）
 python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format json -o graph.json
 
 # 6. 导出 Mermaid 流程图用于文档或聊天快速预览
@@ -98,7 +106,16 @@ python3 skills/okf/scripts/okf_check.py graph ./agent_brain --format mermaid
 
 # 7. N 跳反向链接影响范围分析（修改表结构/指标/接口前查下游依赖）
 python3 skills/okf/scripts/okf_check.py impact ./agent_brain analytics/tables/customers --hops 2
+
+# 8. 导出机器可读的 CLI 契约与退出码说明（供 Agent 自主发现能力）
+python3 skills/okf/scripts/okf_check.py schema --json
 ```
+
+---
+
+## 多宿主插件清单（Plugin Manifests）
+
+除 `npx skills` 与 `./install.sh` 外，本仓库已内置标准插件清单（`plugin.json`、`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`），支持 Antigravity、Claude Code、Codex 直接识别并加载全部 5 个技能。
 
 ---
 
@@ -110,9 +127,9 @@ python3 -m unittest discover -s tests -v
 
 ## OKF 开源生态
 
-- **`okf-skill`**（本仓库）—— 零依赖、跨平台的 Agent Skills 与 `/斜杠命令`
+- **`okf-skill`**（本仓库）—— 零依赖、跨平台的 Agent Skills、纯标准库 BM25F 离线工具与 `/斜杠命令`
 - **`okf-memory`** —— 自包含 OKF 核心引擎与多 Agent 记忆中间件（`okf` / `okf-memory` CLI、内存 BM25F、`code_refs`、MCP Server、`anydoc` 文档摄入）
-- **`okf-graph`** —— 纯前端 2D/3D 交互式知识图谱工作台（Vue 3 + TypeScript + Three.js）
+- **`okf-graph`** —— 纯前端 2D/3D 交互式知识图谱工作台（Vue 3 + TypeScript + 纯 HTML5 Canvas 2D/3D）
 - **`okf-harness`** —— 混合知识与上下文编排引擎（组装 OKF、PageIndex、RAG 与多模态检索）
 
 ## 参考链接

@@ -2,6 +2,7 @@
 type: {{type}}
 id: {{id}}
 title: {{title}}
+status: stable
 owner: {{owner}}
 updated_at: {{date}}
 tags: [{{tags}}]

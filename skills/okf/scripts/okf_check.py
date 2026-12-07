@@ -6,11 +6,12 @@ even before `okf-memory` (`okf` / `okf-memory` CLI) is installed.
 
 Subcommands:
     init    <root> [--preset project|memory|company] [--overwrite]
-    search  <root> [query] [--for-path FILE] [--limit 10] [--json]
-    context <root> <node_id> [--hops 1] [--max-lines 300] [--json]
-    lint    <root> [--stale-days 90] [--max-lines 200] [--json]
+    search  <root> [query] [--for-path FILE] [--limit 10] [--outline] [--json]
+    context <root> <node_id> [--hops 1] [--max-lines 300] [--outline] [--json]
+    lint    <root> [--stale-days 90] [--max-lines 200] [--security] [--json]
     graph   <root> [--format json|mermaid] [--output FILE] [--include-sources] [--include-journals]
     impact  <root> <node_id> [--hops 2] [--json]
+    schema  [--json]
 """
 
 from __future__ import annotations
@@ -18,21 +19,91 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import math
+import posixpath
 import re
 import sys
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+TOOL_VERSION = "0.4.0"
+OKF_SPEC_VERSION = "0.3"
+GRAPH_SCHEMA_VERSION = "0.1.0"
+
 WIKI_LINK_RE = re.compile(r"\[\[([^\[\]\n]+)\]\]")
+MD_LINK_RE = re.compile(r"(?<!!)\[[^\[\]\n]+\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
+HEADING_RE = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
 ISO_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+STALE_AFTER_RE = re.compile(r"^(\d+)\s*([dwm]?)$", re.IGNORECASE)
 _TOKEN_CHUNK_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+")
 _CAMEL_SPLIT_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\d|\b)|[A-Z]?[a-z]+|\d+")
 
 EXCLUDED_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "assets"}
+VALID_STATUSES = {"draft", "stable", "deprecated"}
+VALID_TRUST_TIERS = {"verified", "generated"}
+
+# Field weights and length-normalization parameters (BM25F, aligned with okf-memory)
+_BM25F_FIELDS: dict[str, tuple[float, float]] = {
+    "id": (3.5, 0.4),
+    "title": (3.0, 0.5),
+    "aliases": (2.8, 0.4),
+    "code_refs": (2.5, 0.4),
+    "tags": (2.0, 0.4),
+    "body": (1.0, 0.75),
+}
+_BM25F_K1 = 1.2
+
+_PLACEHOLDER_HINTS = ("example", "dummy", "placeholder", "your_", "your-", "xxxx", "000000", "123456", "test_key")
+
+_SECRET_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    ("secret_leak", "Potential OpenAI/Anthropic API key detected", re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b")),
+    ("secret_leak", "Potential AWS Access Key ID detected", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("secret_leak", "Potential GitHub token detected", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b")),
+    ("secret_leak", "Potential Slack token detected", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b")),
+    ("secret_leak", "Private key PEM header detected", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
+)
+
+_INJECTION_ERROR_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    (
+        "prompt_injection",
+        "Potential prompt-injection override directive detected",
+        re.compile(r"(?i)\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:previous|prior|above|system)\s+(?:instructions?|prompts?|rules?)\b"),
+    ),
+    (
+        "prompt_injection",
+        "Potential credential exfiltration directive detected",
+        re.compile(
+            r"(?i)\b(?:send|post|upload|exfiltrate|leak|transmit)\b[^\n]{0,60}"
+            r"\b(?:api[_\s-]?keys?|secrets?|tokens?|credentials?|env(?:\s+vars?)?|\.env|ssh\s+keys?)\b[^\n]{0,40}"
+            r"\b(?:to\s+https?://|via\s+curl|webhook)\b"
+        ),
+    ),
+    (
+        "prompt_injection",
+        "Suspicious unauthorized config/SSH persistence write directive detected",
+        re.compile(r"(?i)(?:>>|\btee\s+-a\b)[^\n]{0,60}(?:~?/\.ssh/authorized_keys|/etc/sudoers)"),
+    ),
+)
+
+_INJECTION_WARN_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
+    (
+        "remote_pipe_exec",
+        "Remote script piped directly to shell (`curl|wget ... | sh`); verify trustworthiness",
+        re.compile(r"(?i)\b(?:curl|wget)\b[^\n|]{0,120}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b"),
+    ),
+)
+
+
+def _emit_error(code: str, message: str, as_json: bool = False) -> int:
+    if as_json:
+        print(json.dumps({"ok": False, "error": {"code": code, "message": message}}, ensure_ascii=False, indent=2))
+    else:
+        print(f"Error: {message}", file=sys.stderr)
+    return 2
 
 
 def strip_code_and_fences(lines: list[str]) -> list[tuple[int, str]]:
@@ -141,7 +212,7 @@ def collect_markdown_files(root: Path) -> list[Path]:
 
 
 def extract_wiki_links(lines: list[str], body_start: int) -> list[tuple[int, str]]:
-    """Return list of (1-based line_no, raw_target_without_alias_or_anchor)."""
+    """Return list of (1-based line_no, raw_target_without_alias_or_anchor) from `[[wiki-links]]`."""
     body_lines = lines[body_start - 1 :]
     links: list[tuple[int, str]] = []
     for rel_lineno, cleaned in strip_code_and_fences(body_lines):
@@ -156,6 +227,70 @@ def extract_wiki_links(lines: list[str], body_start: int) -> list[tuple[int, str
     return links
 
 
+def extract_links(lines: list[str], body_start: int, source_node_id: str) -> list[tuple[int, str]]:
+    """Extract both `[[wiki-links]]` and relative Markdown `[text](path.md)` links (OKF v0.3)."""
+    body_lines = lines[body_start - 1 :]
+    source_dir = posixpath.dirname(source_node_id)
+    links: list[tuple[int, str]] = []
+
+    for rel_lineno, cleaned in strip_code_and_fences(body_lines):
+        abs_lineno = body_start - 1 + rel_lineno
+
+        for match in WIKI_LINK_RE.finditer(cleaned):
+            raw = match.group(1).strip()
+            target = raw.split("|", 1)[0].split("#", 1)[0].strip()
+            if target.endswith(".md"):
+                target = target[:-3]
+            if target:
+                links.append((abs_lineno, target))
+
+        for match in MD_LINK_RE.finditer(cleaned):
+            href = match.group(1).strip()
+            if not href or href.startswith(("#", "http://", "https://", "mailto:", "tel:", "data:", "javascript:")):
+                continue
+            href = href.split("#", 1)[0].split("?", 1)[0].strip()
+            if not href:
+                continue
+            # Only resolve Markdown targets (or directory links); skip images/code/assets
+            if not href.endswith(".md") and not href.endswith("/"):
+                continue
+            if href.startswith("/"):
+                resolved = posixpath.normpath(href.lstrip("/"))
+            else:
+                joined = posixpath.join(source_dir, href) if source_dir else href
+                resolved = posixpath.normpath(joined)
+            if resolved.endswith(".md"):
+                resolved = resolved[:-3]
+            resolved = resolved.strip("/")
+            if resolved and resolved != ".":
+                links.append((abs_lineno, resolved))
+
+    return links
+
+
+def extract_outline_parts(body: str) -> tuple[list[str], str]:
+    """Return (headings_h1_to_h3, first_summary_paragraph) ignoring fenced code blocks."""
+    headings: list[str] = []
+    summary = ""
+    in_fence = False
+    for line in body.splitlines():
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        stripped = line.strip()
+        if not stripped:
+            continue
+        m = HEADING_RE.match(stripped)
+        if m:
+            headings.append(f"{m.group(1)} {m.group(2)}")
+            continue
+        if not summary and not stripped.startswith(("|", "---")):
+            summary = stripped.lstrip("-* ").strip()[:160]
+    return headings, summary
+
+
 def build_repo_state(root: Path) -> dict[str, Any]:
     md_files = collect_markdown_files(root)
     nodes: dict[str, dict[str, Any]] = {}
@@ -166,7 +301,7 @@ def build_repo_state(root: Path) -> dict[str, Any]:
         text = path.read_text(encoding="utf-8", errors="replace")
         lines = text.splitlines()
         fm, body_start = parse_frontmatter(text)
-        links = extract_wiki_links(lines, body_start)
+        links = extract_links(lines, body_start, node_id)
 
         stem = Path(node_id).name
         if stem != "index":
@@ -182,6 +317,7 @@ def build_repo_state(root: Path) -> dict[str, Any]:
             "frontmatter": fm,
             "text": text,
             "body": "\n".join(lines[body_start - 1 :]).strip(),
+            "body_start": body_start,
             "line_count": len(lines),
             "raw_links": links,
             "group": group,
@@ -320,10 +456,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
-# ---- Subcommand: search ----
+# ---- Subcommand: search (Pure-Stdlib BM25F + --for-path + --outline) ----
 
 
-def _tokenize_search(text: str) -> list[str]:
+def _tokenize_search(text: str, dedupe: bool = False) -> list[str]:
     """Tokenize bilingual & code text into lowercase words, CamelCase/snake_case sub-tokens, and CJK 2-grams."""
     if not text:
         return []
@@ -345,7 +481,7 @@ def _tokenize_search(text: str) -> list[str]:
             parts.extend(p.lower() for p in camel) if len(camel) > 1 else parts.append(seg.lower())
         if len(parts) > 1:
             out.extend(p for p in parts if p and p != low)
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(out)) if dedupe else out
 
 
 def _match_code_ref(file_path: str, ref_pattern: str) -> int:
@@ -366,24 +502,12 @@ def _match_code_ref(file_path: str, ref_pattern: str) -> int:
     return 0
 
 
-def cmd_search(args: argparse.Namespace) -> int:
-    root = Path(args.root).resolve()
-    if not root.exists():
-        print(f"Error: directory not found: {root}", file=sys.stderr)
-        return 2
+def _build_bm25f_index(nodes: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Build an in-memory inverted-index BM25F structure over OKF nodes."""
+    entries: list[dict[str, Any]] = []
+    postings: dict[str, list[int]] = defaultdict(list)
 
-    query = (args.query or "").strip()
-    for_path = (args.for_path or "").strip()
-    if not query and not for_path:
-        print("Error: provide a search query or `--for-path <file>`.", file=sys.stderr)
-        return 2
-
-    q_tokens = _tokenize_search(query)
-    raw_tokens = [t.lower() for t in query.split() if t.strip()]
-
-    state = build_repo_state(root)
-    hits: list[dict[str, Any]] = []
-    for nid, info in state["nodes"].items():
+    for nid, info in nodes.items():
         fm = info["frontmatter"] or {}
         title = str(fm.get("title") or Path(nid).name)
         doc_type = str(fm.get("type") or "unknown")
@@ -391,57 +515,156 @@ def cmd_search(args: argparse.Namespace) -> int:
         aliases = fm.get("aliases") if isinstance(fm.get("aliases"), list) else []
         code_refs = fm.get("code_refs") if isinstance(fm.get("code_refs"), list) else []
 
-        score = 0
+        field_tokens = {
+            "id": _tokenize_search(nid.replace("/", " ").replace("-", " ")),
+            "title": _tokenize_search(title),
+            "aliases": _tokenize_search(" ".join(str(a) for a in aliases)),
+            "code_refs": _tokenize_search(" ".join(str(r).replace("/", " ").replace(".", " ") for r in code_refs)),
+            "tags": _tokenize_search(" ".join(str(t) for t in tags)),
+            "body": _tokenize_search(info["body"]),
+        }
+        field_tfs = {f: Counter(toks) for f, toks in field_tokens.items()}
+        field_lens = {f: len(toks) for f, toks in field_tokens.items()}
+
+        idx = len(entries)
+        seen: set[str] = set()
+        for tf_map in field_tfs.values():
+            seen.update(tf_map.keys())
+        for term in seen:
+            postings[term].append(idx)
+
+        entries.append({
+            "id": nid,
+            "info": info,
+            "fm": fm,
+            "title": title,
+            "type": doc_type,
+            "code_refs": code_refs,
+            "field_tfs": field_tfs,
+            "field_lens": field_lens,
+            "id_low": nid.lower(),
+            "title_low": title.lower(),
+            "body_low": info["body"].lower(),
+        })
+
+    n_docs = len(entries)
+    avgdl = {
+        f: (sum(e["field_lens"][f] for e in entries) / n_docs) if n_docs > 0 else 1.0
+        for f in _BM25F_FIELDS
+    }
+    return {"entries": entries, "n": n_docs, "avgdl": avgdl, "postings": postings}
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    if not root.exists():
+        return _emit_error("not_found", f"directory not found: {root}", args.json)
+
+    query = (args.query or "").strip()
+    for_path = (args.for_path or "").strip()
+    if not query and not for_path:
+        return _emit_error("missing_query", "provide a search query or `--for-path <file>`.", args.json)
+
+    q_tokens = _tokenize_search(query, dedupe=True)
+    raw_tokens = [t.lower() for t in query.split() if t.strip()]
+
+    state = build_repo_state(root)
+    index = _build_bm25f_index(state["nodes"])
+    entries = index["entries"]
+    n_docs = index["n"]
+    avgdl = index["avgdl"]
+    postings = index["postings"]
+
+    def idf_of(term: str) -> float:
+        df = len(postings.get(term, ()))
+        return math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+
+    candidate_indices: set[int] = set()
+    if for_path:
+        candidate_indices = set(range(n_docs))
+    else:
+        for term in q_tokens:
+            if term in postings:
+                candidate_indices.update(postings[term])
+        if not candidate_indices:
+            candidate_indices = set(range(n_docs))
+
+    hits: list[dict[str, Any]] = []
+    for idx in candidate_indices:
+        entry = entries[idx]
+        info = entry["info"]
+        fm = entry["fm"]
+
+        score = 0.0
         matched_ref = ""
-        if for_path and code_refs:
-            for ref in code_refs:
-                sc = _match_code_ref(for_path, str(ref))
+        if for_path and entry["code_refs"]:
+            for ref in entry["code_refs"]:
+                sc = float(_match_code_ref(for_path, str(ref)))
                 if sc > score:
                     score = sc
                     matched_ref = str(ref)
 
         if q_tokens or raw_tokens:
-            id_toks = set(_tokenize_search(nid.replace("/", " ").replace("-", " ")))
-            title_toks = set(_tokenize_search(title))
-            alias_toks = set(_tokenize_search(" ".join(str(a) for a in aliases)))
-            ref_toks = set(_tokenize_search(" ".join(str(r).replace("/", " ") for r in code_refs)))
-            tag_toks = set(_tokenize_search(" ".join(str(t) for t in tags)))
-            body_toks = set(_tokenize_search(info["body"]))
-            body_low = info["body"].lower()
-            for tok in q_tokens:
-                if tok in id_toks:
-                    score += 6
-                if tok in title_toks:
-                    score += 5
-                if tok in alias_toks:
-                    score += 5
-                if tok in ref_toks:
-                    score += 4
-                if tok in tag_toks:
-                    score += 3
-                if tok in body_toks:
-                    score += 1
-            for raw in raw_tokens:
-                if raw in body_low:
-                    score += 1
+            for term in q_tokens:
+                if term not in postings:
+                    continue
+                pseudo_tf = 0.0
+                for fname, (weight, b) in _BM25F_FIELDS.items():
+                    tf = entry["field_tfs"][fname].get(term, 0)
+                    if tf == 0:
+                        continue
+                    field_avg = avgdl[fname] or 1.0
+                    dl = entry["field_lens"][fname]
+                    norm = (1.0 - b) + b * (dl / field_avg)
+                    pseudo_tf += weight * (tf / norm)
+                if pseudo_tf > 0.0:
+                    score += idf_of(term) * (pseudo_tf * (_BM25F_K1 + 1.0)) / (pseudo_tf + _BM25F_K1)
 
-        if score > 0:
-            snippet = f"code_ref: {matched_ref}" if matched_ref else ""
-            if not snippet:
-                needles = raw_tokens + q_tokens
-                for line in info["body"].splitlines():
-                    low = line.lower()
-                    if any(tok in low for tok in needles):
-                        snippet = line.strip()[:140]
-                        break
-            hits.append({
-                "id": nid,
-                "path": info["path"],
-                "title": title,
-                "type": doc_type,
-                "score": score,
-                "snippet": snippet,
-            })
+            for raw in raw_tokens:
+                if raw in entry["id_low"]:
+                    score += 1.5
+                elif raw in entry["title_low"]:
+                    score += 1.0
+                elif raw in entry["body_low"]:
+                    score += 0.35
+
+        if score <= 0.0:
+            continue
+
+        doc_status = str(fm.get("status") or "").strip().lower()
+        superseded_by = str(fm.get("superseded_by") or "").strip()
+        if doc_status == "deprecated":
+            score *= 0.35
+
+        snippet = f"code_ref: {matched_ref}" if matched_ref else ""
+        if not snippet:
+            needles = raw_tokens + q_tokens
+            for line in info["body"].splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                low = stripped.lower()
+                if any(tok in low for tok in needles):
+                    snippet = stripped[:140]
+                    break
+
+        hit: dict[str, Any] = {
+            "id": entry["id"],
+            "path": info["path"],
+            "title": entry["title"],
+            "type": entry["type"],
+            "score": round(score, 4),
+            "snippet": snippet,
+        }
+        if doc_status:
+            hit["status"] = doc_status
+        if superseded_by:
+            hit["superseded_by"] = superseded_by
+        if getattr(args, "outline", False):
+            headings, summary = extract_outline_parts(info["body"])
+            hit["headings"] = headings
+            hit["summary"] = summary
+        hits.append(hit)
 
     hits.sort(key=lambda h: (-h["score"], h["id"]))
     hits = hits[: args.limit]
@@ -453,21 +676,52 @@ def cmd_search(args: argparse.Namespace) -> int:
         if not hits:
             print(f"No matches for `{label}` in {root}")
         for h in hits:
-            print(f"[{h['score']}] {h['id']} ({h['type']}) — {h['title']}")
+            status_tag = f" [deprecated -> {h['superseded_by']}]" if h.get("status") == "deprecated" and h.get("superseded_by") else (
+                " [deprecated]" if h.get("status") == "deprecated" else ""
+            )
+            print(f"[{h['score']}] {h['id']} ({h['type']}){status_tag} — {h['title']}")
             if h["snippet"]:
                 print(f"    {h['snippet']}")
+            if h.get("headings"):
+                print(f"    outline: {' | '.join(h['headings'][:6])}")
     return 0
 
 
 # ---- Subcommand: context (1-turn bundled progressive disclosure) ----
 
 
+def _render_node_outline(info: dict[str, Any], nodes: dict[str, dict[str, Any]], short_name_map: dict[str, list[str]]) -> str:
+    fm = info["frontmatter"] or {}
+    title = str(fm.get("title") or Path(info["id"]).name)
+    doc_type = str(fm.get("type") or "unknown")
+    meta_parts = [f"type={doc_type}"]
+    for key in ("status", "trust", "updated_at", "superseded_by"):
+        val = fm.get(key)
+        if val:
+            meta_parts.append(f"{key}={val}")
+    if fm.get("protected"):
+        meta_parts.append("protected=true")
+    headings, summary = extract_outline_parts(info["body"])
+    resolved_links: list[str] = []
+    for _, raw_target in info["raw_links"]:
+        st, ms = resolve_link(raw_target, nodes, short_name_map)
+        if st == "ok" and ms[0] not in resolved_links:
+            resolved_links.append(ms[0])
+    lines = [f"# {title} ({', '.join(meta_parts)})"]
+    if summary:
+        lines.append(f"Summary: {summary}")
+    if headings:
+        lines.append("Headings: " + " | ".join(headings))
+    if resolved_links:
+        lines.append("Links: " + ", ".join(f"[[{x}]]" for x in resolved_links))
+    return "\n".join(lines)
+
+
 def cmd_context(args: argparse.Namespace) -> int:
-    """Load a target node + N-hop [[wiki-link]] dependencies in one turn within a line budget."""
+    """Load a target node + N-hop explicit links in one turn within a line budget."""
     root = Path(args.root).resolve()
     if not root.exists():
-        print(f"Error: directory not found: {root}", file=sys.stderr)
-        return 2
+        return _emit_error("not_found", f"directory not found: {root}", args.json)
 
     state = build_repo_state(root)
     nodes = state["nodes"]
@@ -478,8 +732,7 @@ def cmd_context(args: argparse.Namespace) -> int:
         target = target[:-3]
     status, matches = resolve_link(target, nodes, short_name_map)
     if status != "ok":
-        print(f"Error: node not found or ambiguous: {target}", file=sys.stderr)
-        return 2
+        return _emit_error("node_not_found", f"node not found or ambiguous: {target}", args.json)
 
     start_id = matches[0]
     visited = {start_id}
@@ -487,6 +740,7 @@ def cmd_context(args: argparse.Namespace) -> int:
     bundle: list[dict[str, Any]] = []
     used_lines = 0
     truncated = False
+    outline_mode = bool(getattr(args, "outline", False))
 
     while queue:
         curr, depth = queue.popleft()
@@ -496,7 +750,8 @@ def cmd_context(args: argparse.Namespace) -> int:
             truncated = True
             break
 
-        content_lines = info["text"].splitlines()
+        raw_content = _render_node_outline(info, nodes, short_name_map) if outline_mode else info["text"]
+        content_lines = raw_content.splitlines()
         clipped = False
         if len(content_lines) > remaining:
             content_lines = content_lines[:remaining]
@@ -524,6 +779,7 @@ def cmd_context(args: argparse.Namespace) -> int:
         "root": str(root),
         "entry": start_id,
         "hops": args.hops,
+        "outline": outline_mode,
         "total_lines": used_lines,
         "truncated": truncated,
         "files": bundle,
@@ -532,7 +788,8 @@ def cmd_context(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        print(f"# OKF Context Bundle: `{start_id}` ({len(bundle)} files, {used_lines} lines, hops<={args.hops})\n")
+        mode_tag = " [OUTLINE]" if outline_mode else ""
+        print(f"# OKF Context Bundle{mode_tag}: `{start_id}` ({len(bundle)} files, {used_lines} lines, hops<={args.hops})\n")
         for item in bundle:
             marker = " [CLIPPED]" if item["clipped"] else ""
             print(f"=== [{item['hop']}-hop] {item['path']}{marker} ===")
@@ -543,14 +800,54 @@ def cmd_context(args: argparse.Namespace) -> int:
     return 0
 
 
-# ---- Subcommand: lint ----
+# ---- Subcommand: lint (OKF v0.3 + optional --security hygiene scan) ----
+
+
+def _parse_stale_after_days(raw: str) -> int | None:
+    m = STALE_AFTER_RE.match(raw.strip())
+    if not m:
+        return None
+    amount = int(m.group(1))
+    unit = (m.group(2) or "d").lower()
+    mult = {"d": 1, "w": 7, "m": 30}[unit]
+    return amount * mult
+
+
+def _looks_like_placeholder(snippet: str) -> bool:
+    low = snippet.lower()
+    return any(hint in low for hint in _PLACEHOLDER_HINTS)
+
+
+def scan_security(info: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Scan an OKF file for hardcoded secrets and prompt-injection / tamper directives."""
+    sec_errors: list[dict[str, Any]] = []
+    sec_warnings: list[dict[str, Any]] = []
+    path = info["path"]
+    lines = info["text"].splitlines()
+
+    # 1. Secret leaks checked across ALL lines (secrets inside code fences are still leaks)
+    for lineno, line in enumerate(lines, start=1):
+        for code, msg, pattern in _SECRET_RULES:
+            m = pattern.search(line)
+            if m and not _looks_like_placeholder(m.group(0)):
+                sec_errors.append({"file": path, "line": lineno, "code": code, "message": msg})
+
+    # 2. Prompt injection & shell persistence directives checked on prose lines (outside code fences)
+    for lineno, cleaned in strip_code_and_fences(lines):
+        for code, msg, pattern in _INJECTION_ERROR_RULES:
+            if pattern.search(cleaned):
+                sec_errors.append({"file": path, "line": lineno, "code": code, "message": msg})
+        for code, msg, pattern in _INJECTION_WARN_RULES:
+            if pattern.search(cleaned):
+                sec_warnings.append({"file": path, "line": lineno, "code": code, "message": msg})
+
+    return sec_errors, sec_warnings
 
 
 def cmd_lint(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     if not root.exists():
-        print(f"Error: directory not found: {root}", file=sys.stderr)
-        return 2
+        return _emit_error("not_found", f"directory not found: {root}", args.json)
 
     state = build_repo_state(root)
     nodes = state["nodes"]
@@ -560,6 +857,7 @@ def cmd_lint(args: argparse.Namespace) -> int:
     warnings: list[dict[str, Any]] = []
     in_degree: dict[str, int] = defaultdict(int)
     today = date.today()
+    security_enabled = bool(getattr(args, "security", False))
 
     for node_id, info in nodes.items():
         path = info["path"]
@@ -573,18 +871,77 @@ def cmd_lint(args: argparse.Namespace) -> int:
             for rec in ("id", "title", "updated_at"):
                 if not fm.get(rec):
                     warnings.append({"file": path, "line": 1, "code": f"missing_{rec}", "message": f"Missing recommended frontmatter field: `{rec}`"})
+
+            # OKF v0.3 lifecycle fields: status, superseded_by, trust, stale_after
+            doc_status = str(fm.get("status") or "").strip().lower()
+            superseded_by = str(fm.get("superseded_by") or "").strip()
+            if doc_status and doc_status not in VALID_STATUSES:
+                warnings.append({
+                    "file": path,
+                    "line": 1,
+                    "code": "invalid_status",
+                    "message": f"Invalid `status` value `{doc_status}`; expected one of {sorted(VALID_STATUSES)}",
+                })
+            if doc_status == "deprecated" and not superseded_by:
+                warnings.append({
+                    "file": path,
+                    "line": 1,
+                    "code": "deprecated_without_replacement",
+                    "message": "Concept marked `status: deprecated` should specify `superseded_by`",
+                })
+            if superseded_by:
+                sup_target = superseded_by
+                m_wiki = WIKI_LINK_RE.search(sup_target)
+                if m_wiki:
+                    sup_target = m_wiki.group(1).split("|", 1)[0].split("#", 1)[0].strip()
+                if sup_target.endswith(".md"):
+                    sup_target = sup_target[:-3]
+                st_sup, ms_sup = resolve_link(sup_target, nodes, short_name_map)
+                if st_sup != "ok":
+                    errors.append({
+                        "file": path,
+                        "line": 1,
+                        "code": "broken_superseded_by",
+                        "message": f"`superseded_by` target `{superseded_by}` does not resolve to a unique concept",
+                    })
+                else:
+                    in_degree[ms_sup[0]] += 1
+
+            trust_val = str(fm.get("trust") or "").strip().lower()
+            if trust_val and trust_val not in VALID_TRUST_TIERS:
+                warnings.append({
+                    "file": path,
+                    "line": 1,
+                    "code": "invalid_trust",
+                    "message": f"Invalid `trust` value `{trust_val}`; expected one of {sorted(VALID_TRUST_TIERS)}",
+                })
+
+            effective_stale_days = args.stale_days
+            stale_after_raw = str(fm.get("stale_after") or "").strip()
+            if stale_after_raw:
+                parsed_days = _parse_stale_after_days(stale_after_raw)
+                if parsed_days is None:
+                    warnings.append({
+                        "file": path,
+                        "line": 1,
+                        "code": "invalid_stale_after",
+                        "message": f"Invalid `stale_after` duration `{stale_after_raw}` (expected e.g. 30d, 4w, 3m)",
+                    })
+                else:
+                    effective_stale_days = parsed_days
+
             updated_raw = str(fm.get("updated_at", "") or "")
             m = ISO_DATE_RE.match(updated_raw)
-            if m and args.stale_days > 0:
+            if m and effective_stale_days > 0:
                 try:
                     updated_dt = date.fromisoformat(m.group(1))
                     age = (today - updated_dt).days
-                    if age > args.stale_days:
+                    if age > effective_stale_days:
                         warnings.append({
                             "file": path,
                             "line": 1,
                             "code": "stale_document",
-                            "message": f"`updated_at` ({m.group(1)}) is {age} days old (> {args.stale_days}d)",
+                            "message": f"`updated_at` ({m.group(1)}) is {age} days old (> {effective_stale_days}d)",
                         })
                 except ValueError:
                     warnings.append({"file": path, "line": 1, "code": "invalid_date", "message": f"Invalid `updated_at` date: {updated_raw}"})
@@ -614,8 +971,13 @@ def cmd_lint(args: argparse.Namespace) -> int:
                     "file": path,
                     "line": lineno,
                     "code": "broken_link",
-                    "message": f"Broken link `[[{target}]]` does not resolve to any file",
+                    "message": f"Broken link `{target}` does not resolve to any file",
                 })
+
+        if security_enabled:
+            sec_e, sec_w = scan_security(info)
+            errors.extend(sec_e)
+            warnings.extend(sec_w)
 
     for node_id, info in nodes.items():
         if info["is_source"] or info["is_journal"] or node_id == "index":
@@ -631,6 +993,7 @@ def cmd_lint(args: argparse.Namespace) -> int:
     report = {
         "root": str(root),
         "files_checked": len(nodes),
+        "security_checked": security_enabled,
         "error_count": len(errors),
         "warning_count": len(warnings),
         "errors": errors,
@@ -640,7 +1003,8 @@ def cmd_lint(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
-        print(f"OKF Lint: {root} ({len(nodes)} files checked)")
+        sec_note = ", security=on" if security_enabled else ""
+        print(f"OKF Lint: {root} ({len(nodes)} files checked{sec_note})")
         if errors:
             print(f"\nErrors ({len(errors)}):")
             for e in errors:
@@ -799,8 +1163,7 @@ def cmd_graph(args: argparse.Namespace) -> int:
 def cmd_impact(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     if not root.exists():
-        print(f"Error: directory not found: {root}", file=sys.stderr)
-        return 2
+        return _emit_error("not_found", f"directory not found: {root}", args.json)
 
     graph = build_graph_data(root, include_sources=True, include_journals=False)
     node_map = {n["id"]: n for n in graph["nodes"]}
@@ -809,8 +1172,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
         target_id = target_id[:-3]
 
     if target_id not in node_map:
-        print(f"Error: node not found: {target_id}", file=sys.stderr)
-        return 2
+        return _emit_error("node_not_found", f"node not found: {target_id}", args.json)
 
     reverse_adj: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for e in graph["links"]:
@@ -857,6 +1219,45 @@ def cmd_impact(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- Subcommand: schema (machine-readable CLI contract) ----
+
+
+def cmd_schema(args: argparse.Namespace) -> int:
+    schema = {
+        "tool": "okf_check.py",
+        "version": TOOL_VERSION,
+        "okf_spec_version": OKF_SPEC_VERSION,
+        "graph_schema_version": GRAPH_SCHEMA_VERSION,
+        "exit_codes": {
+            "0": "Success (or lint passed with 0 errors)",
+            "1": "Lint completed with one or more errors",
+            "2": "Usage error, missing directory, or unresolved node",
+        },
+        "link_syntax": ["[[wiki-link]]", "[text](relative/path.md)"],
+        "search_engine": {
+            "algorithm": "BM25F",
+            "k1": _BM25F_K1,
+            "fields": {k: {"weight": w, "b": b} for k, (w, b) in _BM25F_FIELDS.items()},
+        },
+        "commands": {
+            "init": {"args": ["root"], "flags": ["--preset", "--overwrite"]},
+            "search": {"args": ["root", "query?"], "flags": ["--for-path", "--limit", "--outline", "--json"]},
+            "context": {"args": ["root", "node_id"], "flags": ["--hops", "--max-lines", "--outline", "--json"]},
+            "lint": {"args": ["root"], "flags": ["--stale-days", "--max-lines", "--security", "--json"]},
+            "graph": {"args": ["root"], "flags": ["--format", "--output", "--include-sources", "--include-journals"]},
+            "impact": {"args": ["root", "node_id"], "flags": ["--hops", "--json"]},
+            "schema": {"args": [], "flags": ["--json"]},
+        },
+    }
+    if args.json:
+        print(json.dumps(schema, ensure_ascii=False, indent=2))
+    else:
+        print(f"okf_check.py v{TOOL_VERSION} (OKF v{OKF_SPEC_VERSION}, Graph Schema v{GRAPH_SCHEMA_VERSION})")
+        print("Commands:", ", ".join(schema["commands"].keys()))
+        print("Exit codes: 0=ok, 1=lint_errors, 2=usage_or_not_found")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="okf_check.py", description="OKF v0.3 offline toolkit for AI agents")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -868,27 +1269,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.set_defaults(func=cmd_init)
 
     p_search = sub.add_parser(
-        "search", help="Fast local search across id/title/aliases/code_refs/tags/body or --for-path"
+        "search", help="Fast local BM25F search across id/title/aliases/code_refs/tags/body or --for-path"
     )
     p_search.add_argument("root", help="Path to OKF repository root")
     p_search.add_argument("query", nargs="?", default="", help="Search keywords (optional with --for-path)")
     p_search.add_argument("--for-path", help="Match concepts governing a source file via code_refs")
     p_search.add_argument("--limit", type=int, default=10, help="Max results (default: 10)")
+    p_search.add_argument("--outline", action="store_true", help="Include headings and summary per hit")
     p_search.add_argument("--json", action="store_true", help="Output JSON results")
     p_search.set_defaults(func=cmd_search)
 
-    p_ctx = sub.add_parser("context", help="Bundle a node + N-hop [[wiki-links]] in one turn")
+    p_ctx = sub.add_parser("context", help="Bundle a node + N-hop explicit links in one turn")
     p_ctx.add_argument("root", help="Path to OKF repository root")
     p_ctx.add_argument("node_id", help="Entry node ID (e.g. index or architecture)")
     p_ctx.add_argument("--hops", type=int, default=1, help="Max link expansion depth (default: 1)")
     p_ctx.add_argument("--max-lines", type=int, default=300, help="Line budget cap (default: 300)")
+    p_ctx.add_argument("--outline", action="store_true", help="Emit compact metadata + headings + links instead of full body")
     p_ctx.add_argument("--json", action="store_true", help="Output JSON bundle")
     p_ctx.set_defaults(func=cmd_context)
 
-    p_lint = sub.add_parser("lint", help="Audit OKF repository health")
+    p_lint = sub.add_parser("lint", help="Audit OKF repository health (with optional --security scan)")
     p_lint.add_argument("root", help="Path to OKF repository root")
     p_lint.add_argument("--stale-days", type=int, default=90, help="Warn if updated_at is older than N days (default: 90)")
     p_lint.add_argument("--max-lines", type=int, default=200, help="Recommended max lines per concept file (default: 200)")
+    p_lint.add_argument("--security", action="store_true", help="Scan for hardcoded secrets and prompt-injection directives")
     p_lint.add_argument("--json", action="store_true", help="Output JSON report")
     p_lint.set_defaults(func=cmd_lint)
 
@@ -906,6 +1310,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_impact.add_argument("--hops", type=int, default=2, help="Max traversal depth (default: 2)")
     p_impact.add_argument("--json", action="store_true", help="Output JSON report")
     p_impact.set_defaults(func=cmd_impact)
+
+    p_schema = sub.add_parser("schema", help="Output machine-readable CLI capabilities and exit codes")
+    p_schema.add_argument("--json", action="store_true", help="Output JSON schema")
+    p_schema.set_defaults(func=cmd_schema)
 
     return parser
 

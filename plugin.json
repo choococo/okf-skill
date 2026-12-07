@@ -1,0 +1,26 @@
+{
+  "name": "okf-skill",
+  "displayName": "OKF Skill",
+  "version": "0.4.0",
+  "description": "Zero-dependency Open Knowledge Format (OKF v0.3) Agent Skills with pure-stdlib BM25F search, progressive-disclosure outlines, dual-link validation, security linting, and 2D/3D graph export.",
+  "author": {
+    "name": "okf-ecosystem",
+    "url": "https://github.com/choococo/okf-skill"
+  },
+  "homepage": "https://github.com/choococo/okf-skill",
+  "repository": "https://github.com/choococo/okf-skill",
+  "license": "MIT",
+  "keywords": [
+    "okf",
+    "knowledge-base",
+    "agent-memory",
+    "bm25f",
+    "wiki-links",
+    "knowledge-graph"
+  ],
+  "suggestedPrompts": [
+    "Initialize a minimal OKF project brain in docs/brain",
+    "Search our OKF knowledge base for deployment gotchas with outlines",
+    "Audit our OKF repository with security checks and export a 2D/3D graph"
+  ]
+}

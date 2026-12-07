@@ -10,7 +10,7 @@ license: MIT
 compatibility: >
   Works with Claude Code, Codex, Antigravity, WorkBuddy, CodeBuddy, and ZCode.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
   author: "okf-ecosystem"
 ---
 
